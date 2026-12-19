@@ -97,6 +97,10 @@ func refreshIntervalSeconds(st storage) int {
 }
 
 func buildAuthData(st storage) authData {
+	portal := portalCN
+	if strings.EqualFold(st.Region, "global") {
+		portal = portalGlobal
+	}
 	label := firstNonEmpty(st.Label, "MiniMax")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
 	return authData{
@@ -122,6 +126,7 @@ func buildAuthData(st storage) authData {
 			"disable_cooling": true,
 		},
 		Attributes: map[string]string{
+			"oauth_provider":           portal,
 			"region":                   st.Region,
 			"refresh_interval_seconds": interval,
 		},

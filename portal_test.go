@@ -47,6 +47,11 @@ func TestLoginSite(t *testing.T) {
 		}
 		login := result.(authLoginStartResponse)
 		defer dropPendingLogin(login.State)
+		raw, _ = json.Marshal(authParseRequest{FileName: "saved.json", RawJSON: encodeStorage(storage{AccessToken: "test", Region: lookupPendingLogin(login.State).Region})})
+		parsed, err := handleAuthParse(raw)
+		if err != nil || parsed.(authParseResponse).Auth.Attributes["oauth_provider"] != id {
+			t.Fatal("lost portal on reload")
+		}
 		if login.Provider != id || siteFor(lookupPendingLogin(login.State).Region).account != "https://"+host {
 			t.Fatal("login state lost portal")
 		}
