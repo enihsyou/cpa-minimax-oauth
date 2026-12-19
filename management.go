@@ -35,7 +35,7 @@ func handleManagement(ctx context.Context, request []byte) (any, error) {
 	case "/status":
 		return jsonResponse(buildStatus()), nil
 	case "/checkin":
-		results, errRun := runCheckin(ctx)
+		results, errRun := runCheckin(ctx, false)
 		if errRun != nil {
 			return jsonResponse([]byte(fmt.Sprintf(`{"ok":false,"error":%q}`, errRun.Error()))), nil
 		}

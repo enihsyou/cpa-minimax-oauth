@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestAutoCheckinConfig(t *testing.T) {
@@ -29,10 +30,11 @@ func TestAutoCheckinConfig(t *testing.T) {
 
 func TestCheckinLifecycle(t *testing.T) {
 	defer stopCheckinScheduler()
+	clock, _ := time.Parse("15:04", defaultCheckinTime)
 	for _, method := range []string{"plugin.quiesce", "plugin.shutdown"} {
-		startCheckinScheduler()
+		setCheckinScheduler(true, clock)
 		done := schedulerDone
-		startCheckinScheduler()
+		setCheckinScheduler(true, clock)
 		if schedulerDone != done {
 			t.Fatal("duplicate scheduler")
 		}
@@ -50,5 +52,52 @@ func TestCheckinComplete(t *testing.T) {
 	ok := []checkinResult{{Status: "claimed"}, {Status: "already"}}
 	if !checkinComplete(ok) || checkinComplete(nil) || checkinComplete(append(ok, checkinResult{Status: "error"})) {
 		t.Fatal("partial failure should retry")
+	}
+}
+
+func TestCheckinTimeReconfigure(t *testing.T) {
+	defer stopCheckinScheduler()
+	apply := func(config string) error {
+		req, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(config)})
+		_, err := handleMethod(methodPluginReconfigure, req)
+		return err
+	}
+	if err := apply(""); err != nil || checkinState()["checkin_time"] != "10:00" {
+		t.Fatal("missing default", err)
+	}
+	old := schedulerDone
+	if err := apply("checkin-time: '08:35'"); err != nil || checkinState()["checkin_time"] != "08:35" {
+		t.Fatal("time change failed", err)
+	}
+	select {
+	case <-old:
+	default:
+		t.Fatal("old timer still active")
+	}
+	current := schedulerDone
+	for _, value := range []string{"8:35", "24:00", "10:60", "12:30:00", ""} {
+		if apply("checkin-time: '"+value+"'") == nil || schedulerDone != current {
+			t.Fatalf("invalid time %q changed schedule", value)
+		}
+	}
+}
+
+func TestCheckinDelay(t *testing.T) {
+	clock, _ := time.Parse("15:04", "08:35")
+	now := time.Date(2026, 12, 20, 0, 34, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		offset time.Duration
+		date   string
+		want   time.Duration
+	}{
+		{0, "", time.Minute},
+		{time.Minute, "", 0},
+		{time.Hour, "", 0},
+		{time.Hour, "2026-12-20", 23*time.Hour + time.Minute},
+		{16 * time.Hour, "2026-12-20", 8*time.Hour + time.Minute},
+	} {
+		if got := checkinDelay(now.Add(tc.offset), clock, tc.date); got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
+		}
 	}
 }

@@ -122,7 +122,8 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",
 			Logo:             "",
 			ConfigFields: []configField{
-				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天北京时间 10:00 后自动签到，关闭后仍可手动签到。"},
+				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，关闭后仍可手动签到。"},
+				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},
 				{Name: "region", Type: "enum", EnumValues: []string{"cn", "global"}, Description: "MiniMax Code 站点：cn（agent.minimax.cn）或 global（agent.minimax.io）。"},
 			},
 		},

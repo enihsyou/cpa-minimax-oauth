@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	defaultCheckinTime = "10:00"
 	methodHostAuthList = "host.auth.list"
 	methodHostAuthGet  = "host.auth.get"
 )
@@ -37,13 +38,14 @@ type hostAuthGetResponse struct {
 }
 
 type checkinResult struct {
-	Account string      `json:"account,omitempty"`
-	Status  string      `json:"status"`
-	Day     int         `json:"day,omitempty"`
-	Points  int         `json:"points,omitempty"`
-	Expire  string      `json:"expire_at,omitempty"`
-	Detail  string      `json:"detail,omitempty"`
-	Panel   []signinDay `json:"panel,omitempty"`
+	authIndex string
+	Account   string      `json:"account,omitempty"`
+	Status    string      `json:"status"`
+	Day       int         `json:"day,omitempty"`
+	Points    int         `json:"points,omitempty"`
+	Expire    string      `json:"expire_at,omitempty"`
+	Detail    string      `json:"detail,omitempty"`
+	Panel     []signinDay `json:"panel,omitempty"`
 }
 
 // signinDay 是 claim 响应里 data.panel.days 的一项——claim 本身就带连签面板，
@@ -90,6 +92,8 @@ func parseSigninPanel(raw any) []signinDay {
 }
 
 var (
+	beijing         = time.FixedZone("UTC+8", 8*3600)
+	schedulerTime   = defaultCheckinTime
 	checkinMu       sync.Mutex
 	lastCheckinDate string // 北京时间的日期，避免同一自然日重复打点
 	lastCheckinAt   time.Time
@@ -134,13 +138,30 @@ func loadAccountStorage(authIndex string) (storage, error) {
 
 // runCheckin 对全部账号执行一次签到。claim 是幂等的：
 // claim_result=1 本次领取成功，=2 今天已经领过。
-func runCheckin(ctx context.Context) ([]checkinResult, error) {
+func runCheckin(ctx context.Context, automatic bool) ([]checkinResult, error) {
+	now := time.Now().In(beijing)
+	completed := make(map[string]checkinResult)
+	if automatic {
+		checkinMu.Lock()
+		if lastCheckinAt.In(beijing).Format(time.DateOnly) == now.Format(time.DateOnly) {
+			for _, r := range lastResults {
+				if r.Status != "error" && r.authIndex != "" {
+					completed[r.authIndex] = r
+				}
+			}
+		}
+		checkinMu.Unlock()
+	}
 	accounts, errList := listPluginAccounts()
 	if errList != nil {
 		return nil, fmt.Errorf("list accounts: %w", errList)
 	}
 	results := make([]checkinResult, 0, len(accounts))
 	for _, entry := range accounts {
+		if previous, ok := completed[entry.AuthIndex]; ok {
+			results = append(results, previous)
+			continue
+		}
 		label := firstNonEmpty(entry.Label, entry.Name, entry.ID, entry.AuthIndex)
 		st, errLoad := loadAccountStorage(entry.AuthIndex)
 		if errLoad != nil {
@@ -157,11 +178,11 @@ func runCheckin(ctx context.Context) ([]checkinResult, error) {
 		base, _ := out["base_resp"].(map[string]any)
 		if code, ok := base["status_code"].(float64); ok && code != 0 {
 			msg, _ := base["status_msg"].(string)
-			results = append(results, checkinResult{Account: label, Status: "not-claimable", Detail: fmt.Sprintf("%d %s", int(code), msg)})
+			results = append(results, checkinResult{authIndex: entry.AuthIndex, Account: label, Status: "not-claimable", Detail: fmt.Sprintf("%d %s", int(code), msg)})
 			continue
 		}
 		data, _ := out["data"].(map[string]any)
-		result := checkinResult{Account: label, Status: "claimed"}
+		result := checkinResult{authIndex: entry.AuthIndex, Account: label, Status: "claimed"}
 		if v, ok := data["claim_result"].(float64); ok && int(v) == 2 {
 			result.Status = "already"
 		}
@@ -182,10 +203,10 @@ func runCheckin(ctx context.Context) ([]checkinResult, error) {
 
 	checkinMu.Lock()
 	lastResults = results
-	lastCheckinAt = time.Now()
+	lastCheckinAt = now
 	// claim 幂等。部分账号临时失败时，下轮仍要给它们重试机会。
 	if checkinComplete(results) {
-		lastCheckinDate = beijingDate()
+		lastCheckinDate = now.Format(time.DateOnly)
 	}
 	checkinMu.Unlock()
 	return results, nil
@@ -200,9 +221,20 @@ func checkinComplete(results []checkinResult) bool {
 	return len(results) > 0
 }
 
-func beijingDate() string {
-	loc := time.FixedZone("CST", 8*3600)
-	return time.Now().In(loc).Format("2006-01-02")
+// 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。
+func checkinDelay(now, clock time.Time, completedDate string) time.Duration {
+	now = now.In(beijing)
+	target := time.Date(now.Year(), now.Month(), now.Day(), clock.Hour(), clock.Minute(), 0, 0, beijing)
+	if completedDate == now.Format(time.DateOnly) {
+		target = target.AddDate(0, 0, 1)
+	}
+	return max(0, target.Sub(now))
+}
+
+func nextCheckinDelay(clock time.Time) time.Duration {
+	checkinMu.Lock()
+	defer checkinMu.Unlock()
+	return checkinDelay(time.Now(), clock, lastCheckinDate)
 }
 
 func configureCheckin(request []byte) error {
@@ -215,25 +247,30 @@ func configureCheckin(request []byte) error {
 		}
 	}
 	cfg := struct {
-		AutoCheckin bool `yaml:"auto-checkin"`
-	}{AutoCheckin: true}
+		AutoCheckin bool   `yaml:"auto-checkin"`
+		CheckinTime string `yaml:"checkin-time"`
+	}{AutoCheckin: true, CheckinTime: defaultCheckinTime}
 	if err := yaml.Unmarshal(req.ConfigYAML, &cfg); err != nil {
 		return fmt.Errorf("invalid auto-checkin configuration: %w", err)
 	}
-	if cfg.AutoCheckin {
-		startCheckinScheduler()
-	} else {
-		stopCheckinScheduler()
+	clock, err := time.Parse("15:04", cfg.CheckinTime)
+	if err != nil || len(cfg.CheckinTime) != 5 {
+		return fmt.Errorf("invalid checkin-time %q: expected HH:MM (00:00–23:59)", cfg.CheckinTime)
 	}
+	setCheckinScheduler(cfg.AutoCheckin, clock)
 	return nil
 }
 
-// startCheckinScheduler 每天在北京时间 10:00 之后跑一次；claim 幂等，
-// 所以即使进程重启重复执行也只会得到 already。
-func startCheckinScheduler() {
+func setCheckinScheduler(enabled bool, clock time.Time) {
 	schedulerMu.Lock()
 	defer schedulerMu.Unlock()
-	if schedulerCancel != nil {
+	value := clock.Format("15:04")
+	if schedulerTime == value && enabled == (schedulerCancel != nil) {
+		return
+	}
+	stopCheckinLocked()
+	schedulerTime = value
+	if !enabled {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -241,6 +278,7 @@ func startCheckinScheduler() {
 	schedulerDone = make(chan struct{})
 	go func() {
 		defer close(schedulerDone)
+		// 等 CPA 加载凭证后再补签。
 		timer := time.NewTimer(20 * time.Second)
 		defer timer.Stop()
 		for {
@@ -248,15 +286,17 @@ func startCheckinScheduler() {
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				checkinMu.Lock()
-				done := lastCheckinDate == beijingDate()
-				checkinMu.Unlock()
-				if !done && time.Now().In(time.FixedZone("CST", 8*3600)).Hour() >= 10 {
+				delay := nextCheckinDelay(clock)
+				if delay == 0 {
 					callCtx, finish := context.WithTimeout(ctx, 2*time.Minute)
-					_, _ = runCheckin(callCtx)
+					_, _ = runCheckin(callCtx, true)
 					finish()
+					delay = nextCheckinDelay(clock)
+					if delay == 0 {
+						delay = 20 * time.Minute
+					}
 				}
-				timer.Reset(20 * time.Minute)
+				timer.Reset(delay)
 			}
 		}
 	}()
@@ -266,6 +306,10 @@ func startCheckinScheduler() {
 func stopCheckinScheduler() {
 	schedulerMu.Lock()
 	defer schedulerMu.Unlock()
+	stopCheckinLocked()
+}
+
+func stopCheckinLocked() {
 	if schedulerCancel != nil {
 		schedulerCancel()
 		<-schedulerDone
@@ -280,12 +324,14 @@ const checkinNotice = "签到仅发放积分，不会触发重置卡获取"
 func checkinState() map[string]any {
 	schedulerMu.Lock()
 	enabled := schedulerCancel != nil
+	value := schedulerTime
 	schedulerMu.Unlock()
 
 	checkinMu.Lock()
 	defer checkinMu.Unlock()
 	state := map[string]any{
 		"auto_checkin": enabled,
+		"checkin_time": value,
 		"last_date":    lastCheckinDate,
 		"notice":       checkinNotice,
 	}
