@@ -20,14 +20,14 @@ func TestAccountQuota(t *testing.T) {
 	t.Cleanup(func() { httpClient = old })
 	const complete = `{"total_count":2,"details":[{"remaining_amount":"0","granted_amount":"20","consumed_amount":"20","expire_at_ms":1},{"remaining_amount":"40.25","granted_amount":"50","consumed_amount":"9.75"}]}`
 	const partial = `{"total_count":21,"details":[]}`
-	const mplan = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build","op_group_id":"other"}}`
+	const mplan = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build","op_group_id":"other","token_plan_expires_at":1893456000000,"tp_remains":500,"op_credit_summary":{"total_remaining_amount":"40.25","free_remaining_amount":"0","purchased_remaining_amount":40.25}}}`
 	const token = `{"has_token_plan":true,"subscription_type":"token_plan","token_plan_tier":"Max"}`
 	const failed = `{"statusInfo":{"code":1},"message":"private"}`
 	for _, tc := range []struct {
 		name, member, credits, wantPlan string
 		wantCredits                     bool
 	}{
-		{"both", mplan, complete, "M Plan Build", true},
+		{"both", mplan, complete, "M Plan Build · 2030-01-01 到期", true},
 		{"truncated credits", token, partial, "Token Plan Max", false},
 		{"membership failure", failed, complete, "", true},
 		{"both failed", failed, failed, "", false},
@@ -96,6 +96,11 @@ func TestAccountQuota(t *testing.T) {
 				}
 			} else if got.Subscription != nil {
 				t.Fatal("invented subscription")
+			}
+			if tc.name == "both" {
+				if len(got.Summary) != 7 || got.Summary[4].Key != "credits_free" || got.Summary[4].Value != 0 || got.Summary[5].Value != 40.25 || got.Summary[6].Value != 500 {
+					t.Fatalf("missing membership metrics: %s", raw)
+				}
 			}
 			if tc.wantCredits {
 				if len(got.Summary) == 0 || got.Summary[0].Value != 40.25 || len(got.Groups) == 0 || got.Groups[len(got.Groups)-1].Buckets[0].RemainingFraction != .805 {

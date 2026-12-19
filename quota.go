@@ -158,10 +158,15 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	out, planErr := fetchPlan(ctx, st)
 	<-done
 	if creditErr != nil {
-		if len(out.Groups) == 0 {
+		if len(out.Groups) == 0 && len(out.Summary) == 0 && out.Subscription == nil {
 			return out, errors.Join(planErr, creditErr)
 		}
 		return out, nil
+	}
+	extras := out.Summary
+	// 明细完整时按未过期批次计算余额，避免重复展示会员接口的总额。
+	if len(extras) > 0 && extras[0].Key == "credits" {
+		extras = extras[1:]
 	}
 	out.Summary = []quotaMetric{
 		{Key: "credits", Label: "积分余额", Value: q.Remaining, Unit: "credits", Format: "number"},
@@ -169,6 +174,7 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
 		{Key: "credit_batches", Label: "积分批次", Value: float64(q.Batches), Format: "number"},
 	}
+	out.Summary = append(out.Summary, extras...)
 	if q.Expiring > 0 {
 		out.Summary = append(out.Summary, quotaMetric{Key: "credits_expiring_7d", Label: "7 天内过期", Value: q.Expiring, Unit: "credits", Format: "number"})
 	}

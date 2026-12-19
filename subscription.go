@@ -75,6 +75,13 @@ func matrixQuota(ctx context.Context, st storage, path, body string, out any) er
 }
 
 type membership struct {
+	Expires int64       `json:"token_plan_expires_at"`
+	Tokens  json.Number `json:"tp_remains"`
+	Credits struct {
+		Total json.Number `json:"total_remaining_amount"`
+		Free  json.Number `json:"free_remaining_amount"`
+		Paid  json.Number `json:"purchased_remaining_amount"`
+	} `json:"op_credit_summary"`
 	AccountID   string `json:"-"`
 	AccountName string `json:"-"`
 	Subscribed  bool   `json:"has_token_plan"`
@@ -131,6 +138,8 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 			continue
 		}
 		body, _ := json.Marshal(map[string]json.RawMessage{"workspace_id": w.ID})
+		w.AccountID, w.AccountName = m.AccountID, m.AccountName
+		m = w.membership
 		err := matrixQuota(ctx, st, "/matrix/api/v1/commerce/get_membership_info", string(body), &m)
 		if err != nil && !w.Subscribed {
 			return m, err
@@ -156,10 +165,33 @@ func (m membership) planName() string {
 func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	var out quotaFetchResponse
 	m, err := fetchMembership(ctx, st)
-	if err != nil || !m.Subscribed {
+	if err != nil {
 		return out, err
 	}
+	for _, metric := range []struct {
+		key, label, unit string
+		amount           json.Number
+	}{
+		{"credits", "积分余额", "credits", m.Credits.Total},
+		{"credits_free", "免费积分", "credits", m.Credits.Free},
+		{"credits_paid", "付费积分", "credits", m.Credits.Paid},
+		{"token_remaining", "套餐剩余 Token", "tokens", m.Tokens},
+	} {
+		if value, err := metric.amount.Float64(); err == nil && value >= 0 && (metric.unit != "tokens" || m.Subscribed) {
+			out.Summary = append(out.Summary, quotaMetric{Key: metric.key, Label: metric.label, Unit: metric.unit, Value: value, Format: "number"})
+		}
+	}
+	if !m.Subscribed {
+		return out, nil
+	}
 	out.Subscription = &quotaSubscription{Plan: m.planName(), TierName: m.Tier, TierID: m.Combo}
+	if m.Expires > 0 {
+		expiry := time.UnixMilli(m.Expires)
+		if m.Expires < 1e12 {
+			expiry = time.Unix(m.Expires, 0)
+		}
+		out.Subscription.Plan += " · " + expiry.In(beijing).Format(time.DateOnly) + " 到期"
+	}
 	if m.Group == "" {
 		return out, errors.New("missing subscription group")
 	}
