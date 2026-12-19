@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // 发布构建由 scripts/build.sh 从 Git 标签注入版本。
 var pluginVersion = "0.0.0-dev"
+
+const (
+	portalCN     = "minimax-code"
+	portalGlobal = "minimax-code-global"
+)
 
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
@@ -28,10 +32,14 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		return okEnvelope(modelResponse{Provider: providerKey, Models: pluginModels()})
 
 	case methodAuthIdentifier:
-		// CPA schema 10+ reads the portal name. Older hosts use identifier.
 		return okEnvelope(map[string]any{
-			"identifier": providerKey,
-			"entries":    []map[string]string{{"identifier": providerKey, "name": "MiniMax"}},
+			"identifier":           portalCN,
+			"identifiers":          []string{portalCN, portalGlobal},
+			"credential_providers": []string{providerKey},
+			"entries": []map[string]string{
+				{"identifier": portalCN, "name": "MiniMax Code"},
+				{"identifier": portalGlobal, "name": "MiniMax Code Global"},
+			},
 		})
 	case methodAuthParse:
 		result, errParse := handleAuthParse(request)
@@ -124,7 +132,6 @@ func pluginRegistration() registration {
 			ConfigFields: []configField{
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，关闭后仍可手动签到。"},
 				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},
-				{Name: "region", Type: "enum", EnumValues: []string{"cn", "global"}, Description: "MiniMax Code 站点：cn（agent.minimax.cn）或 global（agent.minimax.io）。"},
 			},
 		},
 		Capabilities: registrationCaps{
@@ -139,6 +146,3 @@ func pluginRegistration() registration {
 		},
 	}
 }
-
-// 让编译器保留 json 包（envelope 里用到），同时避免误删。
-var _ = json.Marshal

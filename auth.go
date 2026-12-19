@@ -150,7 +150,7 @@ func handleAuthParse(request []byte) (any, error) {
 		return nil, errUnmarshal
 	}
 	st, errDecode := decodeStorage(req.RawJSON)
-	if errDecode != nil {
+	if errDecode != nil || st.Type != providerKey {
 		return authParseResponse{Handled: false}, nil
 	}
 	auth := buildAuthData(st)
@@ -221,10 +221,8 @@ func handleAuthLoginStart(ctx context.Context, request []byte) (any, error) {
 		return nil, errUnmarshal
 	}
 	region := "cn"
-	if req.Metadata != nil {
-		if v, ok := req.Metadata["region"].(string); ok && v != "" {
-			region = v
-		}
+	if req.Provider == portalGlobal {
+		region = "global"
 	}
 	code, verifier, errStart := startDeviceCode(ctx, region)
 	if errStart != nil {
@@ -249,7 +247,7 @@ func handleAuthLoginStart(ctx context.Context, request []byte) (any, error) {
 
 	url := firstNonEmpty(code.VerificationURIComplete, code.VerificationURI)
 	return authLoginStartResponse{
-		Provider:  providerKey,
+		Provider:  firstNonEmpty(req.Provider, portalCN),
 		URL:       url,
 		State:     token,
 		ExpiresAt: expiresAt,
