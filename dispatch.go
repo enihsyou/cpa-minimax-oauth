@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-const pluginVersion = "0.6.1+local.ids.2"
+const pluginVersion = "0.6.1+local.oauth.3"
 
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
@@ -14,6 +14,10 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	case methodPluginRegister, methodPluginReconfigure:
 		startCheckinScheduler()
 		return okEnvelope(pluginRegistration())
+
+	case "plugin.quiesce", "plugin.shutdown":
+		stopCheckinScheduler()
+		return okEnvelope(struct{}{})
 
 	case methodModelRegister:
 		return okEnvelope(modelRegistrationResponse{Provider: providerKey, Models: pluginModels()})

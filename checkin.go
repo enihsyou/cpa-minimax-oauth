@@ -92,7 +92,9 @@ var (
 	lastCheckinDate string // 北京时间的日期，避免同一自然日重复打点
 	lastCheckinAt   time.Time
 	lastResults     []checkinResult
-	schedulerOnce   sync.Once
+	schedulerMu     sync.Mutex
+	schedulerCancel context.CancelFunc
+	schedulerDone   chan struct{}
 )
 
 // listPluginAccounts 通过宿主枚举本插件的账号。
@@ -179,28 +181,21 @@ func runCheckin(ctx context.Context) ([]checkinResult, error) {
 	checkinMu.Lock()
 	lastResults = results
 	lastCheckinAt = time.Now()
-	// 只有至少一个账号给出了真实结果（claimed / already / not-claimable）才把今天记为已完成。
-	// 全是 error 时不能记，否则机器睡眠跨过 10:00、醒来时凭据还没续上的那次尝试会把当天
-	// 标成已签，之后每 20 分钟的重试全部跳过，积分被静默吞掉。
-	if !everyAccountErrored(results) {
+	// claim 幂等。部分账号临时失败时，下轮仍要给它们重试机会。
+	if checkinComplete(results) {
 		lastCheckinDate = beijingDate()
 	}
 	checkinMu.Unlock()
 	return results, nil
 }
 
-// everyAccountErrored 判断这一轮是不是什么都没拿到结果。
-// 还没有账号时也算「没结果」：那时重试是零成本的本机调用，不该占用当天的一次性名额。
-func everyAccountErrored(results []checkinResult) bool {
-	if len(results) == 0 {
-		return true
-	}
+func checkinComplete(results []checkinResult) bool {
 	for _, r := range results {
-		if r.Status != "error" {
+		if r.Status == "error" {
 			return false
 		}
 	}
-	return true
+	return len(results) > 0
 }
 
 func beijingDate() string {
@@ -211,19 +206,46 @@ func beijingDate() string {
 // startCheckinScheduler 每天在北京时间 10:00 之后跑一次；claim 幂等，
 // 所以即使进程重启重复执行也只会得到 already。
 func startCheckinScheduler() {
-	schedulerOnce.Do(func() {
-		go func() {
-			time.Sleep(20 * time.Second)
-			for {
-				if beijingDate() != lastCheckinDate && time.Now().In(time.FixedZone("CST", 8*3600)).Hour() >= 10 {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					_, _ = runCheckin(ctx)
-					cancel()
+	schedulerMu.Lock()
+	defer schedulerMu.Unlock()
+	if schedulerCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	schedulerCancel = cancel
+	schedulerDone = make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		timer := time.NewTimer(20 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				checkinMu.Lock()
+				done := lastCheckinDate == beijingDate()
+				checkinMu.Unlock()
+				if !done && time.Now().In(time.FixedZone("CST", 8*3600)).Hour() >= 10 {
+					callCtx, finish := context.WithTimeout(ctx, 2*time.Minute)
+					_, _ = runCheckin(callCtx)
+					finish()
 				}
-				time.Sleep(20 * time.Minute)
+				timer.Reset(20 * time.Minute)
 			}
-		}()
-	})
+		}
+	}()
+}
+
+// 在宿主释放 C 回调之前，等定时任务退出。重新注册时可再次启动。
+func stopCheckinScheduler() {
+	schedulerMu.Lock()
+	defer schedulerMu.Unlock()
+	if schedulerCancel != nil {
+		schedulerCancel()
+		<-schedulerDone
+		schedulerCancel = nil
+	}
 }
 
 // checkinNotice 是当前上游行为的说明：claim 只发放积分，不会触发重置卡获取。

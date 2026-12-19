@@ -67,7 +67,6 @@ const schemaVersion = 6
 var (
 	hostAPI  *C.cliproxy_host_api
 	hostMu   sync.RWMutex
-	shutdown bool
 )
 
 type envelope struct {
@@ -131,8 +130,8 @@ func cliproxyPluginFree(ptr unsafe.Pointer, len C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
+	stopCheckinScheduler()
 	hostMu.Lock()
-	shutdown = true
 	hostAPI = nil
 	hostMu.Unlock()
 }
