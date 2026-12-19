@@ -37,7 +37,7 @@ plugins:
     - "https://raw.githubusercontent.com/enihsyou/cpa-minimax-code/main/registry.json"
 ```
 
-刷新商店，搜索 **MiniMax OAuth**，确认仓库是 `enihsyou/cpa-minimax-code` 再安装。本 Fork 的插件 ID 是 `cpa-minimax-oauth`，原版为 `minimax-code`。安装完成后，直接跳到[登录 MiniMax](#4-登录-minimax)。
+刷新商店，搜索 **MiniMax OAuth**，确认仓库是 `enihsyou/cpa-minimax-code` 再安装。本 Fork 的插件 ID 是 `cpa-minimax-oauth`，原版为 `minimax-code`。已安装原版或 `cpa-minimax` 时，请先[停用旧插件](#从已有渠道迁移)。首次安装后可直接跳到[登录 MiniMax](#4-登录-minimax)。
 
 ### 从 Release 手动安装
 
@@ -127,11 +127,13 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 
 本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
 
-迁移前备份 CPA 配置、动态库和凭证。停用旧插件，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。两个插件虽然可以分别安装，但同时启用可能导致模型或管理路由冲突。
+**可以同时安装原版和本 Fork，建议只启用其中一个。** 原版 v0.6.1 默认使用 `mm-*` 模型别名，两边的控制台也各有独立地址，但它们都注册了 `GET /v0/management/status` 和 `POST /v0/management/checkin`。在 CPA v8.1.31 上同时启用两版时，两个控制台都能打开，[CPA 只保留优先级较高的管理路由](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.31/internal/pluginhost/management.go#L151-L159)。手动签到只会交给其中一个插件处理。
+
+迁移前备份 CPA 配置、动态库和凭证。停用旧插件后即可保留它供回退。如果准备卸载，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。
 
 - **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置。已有的 `minimax` 凭证可直接使用。
 - **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按下表更新。
-- **在 OAuth 页面添加过 MiniMax API Key**。像 `cpa-minimax` 这样的插件借用 CPA 的 OAuth 入口录入订阅 API Key，实际请求仍使用这把密钥。先停用占用 `minimax` 的旧插件和对应的 API Key 凭证，再通过本插件完成设备授权。
+- **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key，和本 Fork 共用 `minimax` 这个 Provider ID。即使为模型添加前缀，Provider ID 也不会改变。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
 
 如果迁移后缺少模型，请检查 `oauth.excluded-models.minimax`。例如，旧的 `minimax-m2*` 规则会隐藏 M2.7 系列。
