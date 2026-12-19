@@ -1,311 +1,156 @@
-# cpa-minimax-code
+# MiniMax OAuth for CLIProxyAPI
 
-**CLIProxyAPI 原生插件：把 MiniMax Code 账号的登录态接进 CPA，通过原生 Anthropic Messages 使用套餐额度或积分。**
+让 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）用独立的 MiniMax Code 会话调用 M4、DeepSeek Flash 等模型。客户端只需连接网关，CPA 负责统计请求、保存凭证和自动续期。你可以在 CPA 或 Oh My CPA 里查看 M Plan / Token Plan 的 5 小时额度、周额度和签到积分。
 
-A native [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin that turns a signed-in **MiniMax Code** account into Anthropic-native models inside CPA — no sidecar proxy, no API key, credits from the daily check-in.
+这个 Fork 源自 [ThomasJLasky/cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)。如果你已经在用原版或其他 MiniMax 插件，请先看[迁移说明](#从已有渠道迁移)。首次使用可以直接看[安装](#安装)。
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.24-00ADD8?logo=go)](https://go.dev)
-[![Protocol](https://img.shields.io/badge/protocol-Anthropic_Messages-d97757)](https://docs.anthropic.com)
-[![Plugin](https://img.shields.io/badge/CLIProxyAPI-v8-6E56CF)](https://github.com/router-for-me/CLIProxyAPI)
+## 为什么用 OAuth
 
----
+同一个 M Plan 账号，通过订阅 API Key 调用时，MiniMax 网页上的来源是「订阅 API 调用」。用这个插件转发的 DeepSeek Flash 和 M3.1 Flash 请求，实测记在「MiniMax Code」名下，同时也能在 CPA 查到。
 
-## 它解决什么
+来源会影响部分模型的[错峰优惠](https://platform.minimax.cn/docs/m-plan/off-peak-offer)。插件负责登录和转发，具体使用套餐额度还是积分、享受什么折扣，由 MiniMax 按账号、模型和时段结算。
 
-MiniMax Code 账号可以同时拥有套餐额度和签到积分。想把它给 Claude Code、Cline 这类工具用，通常得跑一个本地反代 —— 多一个进程、多一份凭据、多一处故障点。
+## 与原版的区别
 
-这个插件把整件事搬进 CPA：
+对照的是[原版 v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225)。设备码登录、OAuth 续期、Anthropic Messages 转发和每日签到均沿用原作者的实现。
 
-| | 本地反代方案 | 本插件 |
-|---|---|---|
-| 进程 | 额外一个 Node 服务 | **零**，插件在 CPA 进程内 |
-| 凭据 | 读 `~/.minimax`，与桌面端抢 refresh token | **独立设备码会话**，互不影响 |
-| 协议 | 直连 mavis，原生 | **原生**（声明 `anthropic` 格式，宿主不翻译） |
-| 账号管理 | 自己维护 | CPA 面板统一管 |
-| 额度/签到 | 另写脚本 | 内置 |
-
-## 特性
-
-- **原生协议**：插件声明 `executor_input_formats: ["anthropic"]`，宿主命中后**不做翻译**，把 `/v1/messages` 原始请求体直接交给插件转发给 mavis。`thinking` 块（带 signature）、`tool_use` 全部原样保真。
-- **设备码登录**：OAuth 2.0 + PKCE（`client_id=mcode-public`），面板里点一下就能加账号，不依赖本机装没装 Code 客户端。
-- **自动续期**：access token 1 小时过期、refresh token 每次轮换。插件只实现 `auth.refresh`，由宿主按 `NextRefreshAfter` 调度并持久化新凭证。注意宿主只给内置 provider 配了续期提前量，插件必须在 `AuthData.Metadata` 里同时给出 `refresh_interval_seconds`、`expires_at`、`refresh_token`，否则 auto-refresh 循环根本不会调度（详见 `auth.go:buildAuthData`）。
-- **单账号不被冷却摘掉**：`Metadata.disable_cooling=true`。本插件只有一个账号，凭据一旦被判不可用就从轮询池摘掉，请求 15ms 内直接 503 `auth_unavailable`、根本进不到插件，也就没法靠「请求顺带触发就地续期」恢复，只能等宿主的下一次刷新 tick。实测同一场景（把 `expires_at` 写成过去值）：不带该开关 → 503 持续 6 分半、期间零重试；带上 → 几秒内就地续期、请求 200。代价是上游 429/5xx 时这个凭据不会被冷却摘掉，会被持续重试。
-- **额度查询**：CPA 和 Oh My CPA 额度卡片显示个人套餐档位、5 小时和每周剩余额度及重置时间，积分余额独立显示。
-- **每日签到**：后台协程在北京时间 10:00 后自动领取，claim 幂等；也可通过管理接口手动触发。
-- **错误分类**：上游 400/401/402/403/429/529 映射成 Anthropic 的 `error.type`，流式下发 `event: error`；只有 401 例外，走 `host.stream.close` 的错误通道，好让宿主识别成凭据问题、就地续期后重试。
+| 功能 | 原版 v0.6.1 | 本 Fork |
+| --- | --- | --- |
+| 额度 | 签到积分 | 增加个人套餐档位、5 小时和每周剩余额度及重置时间。积分批次不完整时隐藏合计 |
+| 模型 | M3.1 Flash、M3、M2.7、M2.7 Highspeed | 增加 M4 和 DeepSeek Flash，均支持 1M 上下文 |
+| 客户端模型名 | `mm-*` 别名 | 与订阅 API Key 渠道一致，见[模型表](#模型) |
+| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 显示为 MiniMax，Provider 为 `minimax`，新文件名可包含账号和套餐 |
+| 自动签到 | 默认运行 | 增加 `auto-checkin` 开关，部分账号失败后重试，插件卸载时停止任务 |
+| 手动签到 | 可从匿名控制台触发 | 仅允许通过管理密钥触发 |
+| 续期失败处理 | 根据上游错误判断是否需要登录 | 限制 OAuth 请求耗时，避免把代理错误页误判为凭证失效 |
 
 ## 安装
 
-本地版 `0.6.1+local.ids.2` 使用下表中的 API 模型 ID。请运行 `bash scripts/build.sh` 后按手动安装步骤加载动态库。通过插件商店更新会覆盖本地版。
+**请从包含本 README 的源码构建。** 本 Fork 尚未发布独立安装包。仓库中的 `registry.json` 仍指向原版，直接从该商店源安装或更新会得到原作者的版本。
 
-### 从插件商店安装上游版本
+已在 CPA v8.1.31 验证。插件是加载到 CPA 进程中的动态库，操作系统、CPU 架构和运行库需要与 **CPA 所在环境**匹配。用 Mac 管理 Linux 容器时，请为 Linux 构建。
 
-```yaml
-plugins:
-  enabled: true
-  store-sources:
-    - "https://raw.githubusercontent.com/ThomasJLasky/cpa-minimax-code/main/registry.json"
-```
+### 1. 构建动态库
 
-重启 CPA → 管理面板 → **插件商店** → 搜 `MiniMax Code` → 一键安装。
-
-### 手动
+准备 Go 1.24 或更新版本、Bash 和 C 编译器（GCC 或 Clang）。在源码根目录运行：
 
 ```bash
-CPA_HOME=/path/to/cpa
-cp dist/minimax-code.dylib "$CPA_HOME/plugins/minimax-code.dylib"
-chmod 755 "$CPA_HOME/plugins/minimax-code.dylib"
+bash scripts/build.sh
 ```
+
+构建脚本默认使用本机平台。Linux 产物是 `dist/minimax-code.so`，macOS 是 `dist/minimax-code.dylib`，Windows 是 `dist/minimax-code.dll`。跨平台编译还需要为 cgo 指定目标平台的 C 工具链。
+
+### 2. 放入 CPA 插件目录
+
+以 Linux 新安装为例，假设 CPA 的插件目录是 `/opt/cliproxyapi/plugins`，运行 CPA 的用户需要能读取该目录和动态库。
+
+```bash
+PLUGIN_DIR=/opt/cliproxyapi/plugins
+mkdir -p "$PLUGIN_DIR"
+install -m 755 dist/minimax-code.so "$PLUGIN_DIR/minimax-code.so"
+```
+
+如果使用 Docker，把动态库放到宿主机挂载的插件目录里。例如 Compose 已配置 `./plugins:/CLIProxyAPI/plugins`，就把文件放在宿主机的 `./plugins/`，下一步的 `dir` 填容器内路径 `/CLIProxyAPI/plugins`。
+
+### 3. 启用插件
+
+将以下内容合并到 CPA 的 `config.yaml`。已有 `plugins` 或 `configs` 时，保留其他插件的配置。
 
 ```yaml
 plugins:
   enabled: true
-  dir: "/path/to/cpa/plugins"
+  dir: /opt/cliproxyapi/plugins
   configs:
     minimax-code:
       enabled: true
-      priority: 55        # 低于已有插件，不抢同名模型
-      region: cn          # cn | global
-      auto-checkin: true  # 默认开启，设为 false 仅关闭自动签到
+      region: cn
+      auto-checkin: true
 ```
 
-```bash
-launchctl kickstart -k "gui/$(id -u)/com.local.cliproxyapi"   # 或 systemctl restart
-grep "minimax-code" "$CPA_HOME/cliproxyapi.log" | tail -3
-```
+重启 CPA，确认插件列表里出现已启用的 `minimax-code`。如果没有出现，先检查 `dir` 指向的目录、动态库架构和 CPA 启动日志。
 
-期望看到 `plugin loaded` + `plugin registered`。
+### 4. 登录 MiniMax
 
-## 添加账号
+在 CPA 管理面板的 **OAuth 登录 → MiniMax** 发起登录，按提示打开验证页面并完成设备授权。国内站使用 `cn`，国际站使用 `global`。授权完成后，在凭证列表中确认 `minimax` 账号处于启用状态。
 
-管理面板 → **OAuth 登录** → `MiniMax` 卡片 → 登录。Provider 和凭证的 `type` 都是 `minimax`，插件 ID 仍为 `minimax-code`。升级前停用占用 `minimax` 的其他插件，将旧凭证的 `type` 从 `minimax-code` 改为 `minimax`，或重新登录。
-浏览器确认后，插件最多用 5 秒查询账号与套餐。新凭证示例为 `minimax-123-alice-m-plan-build.json`。查询不到套餐时省略套餐，查询不到账号时改用随机标识。已有文件在解析和刷新时沿用原名。
+网关可以独立登录，无需在服务器上安装 MiniMax Code。请勿从电脑复制 MCode 的令牌给网关共用，刷新令牌轮换时，另一个客户端可能失去登录态。
 
-## 模型
+### 5. 验证请求
 
-| 客户端 ID | 上游 model | 上下文 | 最大输出 |
-|---|---|---|---|
-| `MiniMax-M4` | `MiniMax-M4` | 1,000,000 | 262,144 |
-| `DeepSeek-V4.1-Flash-1217` | `DeepSeek-Flash` | 1,000,000 | 393,216 |
-| `MiniMax-M3.1-Flash` | `MiniMax-M3.1-Flash` | 1,000,000 | 512,000 |
-| `MiniMax-M3` | `MiniMax-M3` | 1,000,000 | 512,000 |
-| `MiniMax-M2.7` | `MiniMax-M2.7` | 204,800 | 131,072 |
-| `MiniMax-M2.7-highspeed` | `MiniMax-M2.7-highspeed` | 204,800 | 131,072 |
-
-M4 和 DeepSeek Flash 的上下文与输出上限按 models.dev 的 `minimax-cn-coding-plan` 目录填写。
-官方说明见 [MiniMax 文本模型列表](https://platform.minimaxi.com/docs/guides/text-models-matrix) 和 [DeepSeek 对话补全接口](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)。
-
-> M2、M3 系列的上下文/输出取自 MiniMax Code 客户端自己加载的 models.dev 目录
-> （`~/.minimax/cache/models-dev-catalog.json`），并且都低于 mavis 实测的 `max_tokens`
-> 硬上限（M3 家族 524288、M2.x 196608），所以声明值一定可用。上游没有可查的模型清单接口
-> （`/mavis/api/v1/llm/v1/models` 返回 `direct_route_not_configured`），要核对只能拿
-> `max_tokens` 超限报错里的模型名 + 响应回显逐个探。
->
-> **上游对不认识的模型名不报错，会静默换成 `MiniMax-M3` 跑掉并照常计积分。** 插件因此会比对
-> 响应回显的 `model` 与请求的上游名，不一致就直接报 `invalid_request_error`（流式在
-> `message_start` 帧上拦，不会先吐内容），并在宿主日志里留一条
-> `minimax-code: upstream switched model`。上游改名当天靠这个发现，而不是事后猜。
-
-> 旧配置中的 `mm-*` 请改用表中的客户端 ID，注意大小写。宿主按模型 ID 去重，多个插件提供同名模型时，优先级高的插件胜出。
-
-## 客户端接入
+下面以本机 CPA 为例。先将 **CPA 客户端密钥**放入环境变量 `CPA_API_KEY`。管理密钥仅用于管理接口，MiniMax 的 OAuth 令牌由网关保管。
 
 ```bash
-# Claude Code / 任何 Anthropic 客户端
-export ANTHROPIC_BASE_URL=http://127.0.0.1:8317
-export ANTHROPIC_API_KEY=<CPA api-key>
-export ANTHROPIC_MODEL=MiniMax-M3.1-Flash
-claude
-```
-
-```bash
-# OpenAI 协议（宿主自动翻译）
-curl http://127.0.0.1:8317/v1/chat/completions \
-  -H "Authorization: Bearer $K" -H "Content-Type: application/json" \
-  -d '{"model":"MiniMax-M3.1-Flash","messages":[{"role":"user","content":"hi"}],"max_tokens":256}'
-```
-
-```bash
-# Anthropic 协议
-curl http://127.0.0.1:8317/v1/messages \
-  -H "x-api-key: $K" -H "anthropic-version: 2023-06-01" \
+export CPA_URL=http://127.0.0.1:8317
+curl -fsS "$CPA_URL/v1/messages" \
+  -H "x-api-key: ${CPA_API_KEY:?请先设置 CPA_API_KEY}" \
+  -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
-  -d '{"model":"MiniMax-M3.1-Flash","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"MiniMax-M3.1-Flash","max_tokens":256,"messages":[{"role":"user","content":"Reply OK"}]}'
 ```
 
-> ⚠️ 这几个模型会先输出 thinking，`max_tokens` 给小了正文会是空的（`stop_reason=max_tokens`）。建议 ≥ 256。
+收到消息后，检查 CPA 里对应 OAuth 凭证的成功请求数是否增加。如果同一模型有多个渠道，也可以在 MiniMax 官网核对来源。用量明细通常延迟几分钟，导出的 CSV 用 `-` 表示网页上的「订阅 API 调用」，「MiniMax Code」则保留原名。
 
-## 额度与签到
-
-在 CPA 插件设置中切换 `auto-checkin`，保存后生效。默认开启，每天北京时间 10:00 后首次检查时签到，检查间隔为 20 分钟。关闭后仍可手动签到，OAuth 自动续期照常运行。控制台和状态接口的 `checkin.auto_checkin` 会显示当前状态。
-
-在 CPA 或 Oh My CPA 刷新账号额度时，插件通过 OAuth 查询个人工作区的 M Plan 或 Token Plan 档位。共享文本额度取自 `general`，`5h` 和 `weekly` 两个窗口的重置时间由服务端的剩余毫秒数换算。缺失的窗口会省略。
-
-积分进度表示未过期批次的剩余积分占发放量的比例。每次读取最多 100 批，若明细条数与总数不符，则省略积分，避免低估余额。套餐和积分独立查询，任一项失败时仍保留另一项。
+接入 MCode 时，添加自定义 Provider，协议选 **Anthropic Messages**，填入 CPA 的基础地址和客户端密钥，再添加下表中的模型 ID。Claude Code 可沿用上面的环境变量：
 
 ```bash
-# 手动签到需要管理密钥
-curl -X POST -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" \
-  "http://127.0.0.1:8317/v0/management/checkin"
+ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
+  claude --model MiniMax-M3.1-Flash
+```
 
-# 状态 JSON
+## 从已有渠道迁移
+
+**插件 ID 仍是 `minimax-code`，Provider 和 OAuth 凭证的 `type` 已改为 `minimax`。** 这两个名字分别用于加载插件和选择凭证。
+
+迁移前备份 CPA 配置、原动态库和凭证，备份放在插件和凭证扫描目录之外。先停用旧插件，再替换动态库。CPA 也会扫描平台子目录，例如 `plugins/linux/amd64/`。如果原版装在这里，请在原位置替换，避免插件目录里同时留下两个版本。
+
+- **从原版 OAuth 插件迁移**：最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按下表更新。
+- **从 `cpa-minimax` 等 API Key 插件迁移**：停用占用 `minimax` 的旧插件和对应 API Key 凭证。仅停用插件可能仍会留下独立的凭证文件。API Key 凭证无法转换成 OAuth 会话，请走设备授权。
+- **另配过 DeepSeek 渠道**：如果希望所有请求都走 OAuth，停用同名的 Claude 兼容 API Key 渠道。也检查 `oauth.excluded-models.minimax`，旧的 `minimax-m2*` 规则会隐藏两个 M2.7 模型。
+
+重新启用插件后，用下面的命令检查实际加载的版本。返回的 `version` 应与构建脚本打印的版本一致，`checkin.auto_checkin` 应与配置一致。
+
+```bash
 curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/status
 ```
 
-> 签到状态会提示：**签到仅发放积分，不会触发重置卡获取**（上游文案位 `signin/config` 全空、
-> `reset_card` 接口在本机探测下 404，所以这条是插件侧写死的行为说明，改 `checkin.go:checkinNotice` 一处即可）。
+## 模型
 
-签到积分是**分批发放、各自过期**的（每天 400，连签第 4/7 天 1000，30 天过期），额度页会把最近一批的到期时间单独标出来。
+以下是插件向 CPA 声明的 Token 上限。客户端的默认上下文窗口可能更小，实际可用额度以账号和模型权限为准。
 
-## 错误处理
+| 客户端模型 ID | 原版别名 | 上下文 | 最大输出 |
+| --- | --- | ---: | ---: |
+| `MiniMax-M4` | — | 1,000,000 | 262,144 |
+| `DeepSeek-V4.1-Flash-1217` | — | 1,000,000 | 393,216 |
+| `MiniMax-M3.1-Flash` | `mm-m3.1-flash` | 1,000,000 | 512,000 |
+| `MiniMax-M3` | `mm-m3` | 1,000,000 | 512,000 |
+| `MiniMax-M2.7` | `mm-m2.7` | 204,800 | 131,072 |
+| `MiniMax-M2.7-highspeed` | `mm-m2.7-highspeed` | 204,800 | 131,072 |
 
-上游错误转成 Anthropic 形状：
+插件把 `DeepSeek-V4.1-Flash-1217` 映射为 MiniMax Code 使用的 `DeepSeek-Flash`。如果上游返回了其他模型，插件会拒绝响应，并在日志中记录 `upstream switched model`，避免默默使用替代模型。
 
-```json
-{"type":"error","error":{"type":"invalid_request_error",
- "message":"minimax upstream status 400: invalid params, model[MiniMax-M3] does not support max tokens > 524288 (2013)"}}
-```
+通过 ACP 使用 MCode 时，如果能选模型却看不到上下文窗口或思考强度，请检查 `~/.minimax/config.yaml` 中自定义模型的 `contextWindowOptions` 和 `thinking.effortOptions`。只填 `limit.context` 会固定窗口大小。
 
-| 上游状态 | `error.type` |
-|---|---|
-| 400 | `invalid_request_error` |
-| 401 | `authentication_error` |
-| 402 | `billing_error` |
-| 403 | `permission_error` |
-| 429 | `rate_limit_error` |
-| 529 | `overloaded_error` |
+## 额度与签到
 
-> **HTTP 状态码仍然是 500**：插件错误只能以字符串跨 C ABI 传回宿主，`ErrorMessage.StatusCode` 拿不到。
-> `error.type` 是准的，按类型分支处理的客户端不受影响。
->
-> 消息里刻意写成 `upstream status 401` 而不是 `upstream 401`：宿主的 `isUnauthorizedError` 只认
-> `StatusCode==401` 或文本 `status 401` / `401 unauthorized`，命中它才会先调 `auth.refresh` 再重试，
-> 而不是把这个账号判死、让后面的请求全变成 `auth_unavailable` 503。
->
-> 但**只有确凿的 401 才能用这个形状**，两处的区别很要紧：
->
-> - 执行路径不再本地预判 `expires_at` 然后凭空造一条 401，一律让 mavis 判——真过期才有证据。
-> - 登录和续期每次 HTTP 请求限时 10 秒。续期遇到传输错误最多尝试三次，重试前分别等待 2 秒和 5 秒。
->   HTTP 400 或 401 且 OAuth 明确返回 `invalid_grant` 时向 CPA 报告凭证失效。
->   其他应答仅报告 HTTP 编号，避免把代理错误页的文本当成凭证失效信号，也避免记录响应中的敏感信息。
->   续期成功后保存轮换后的 refresh token，上游省略该字段时保留原值。
+在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看个人套餐和积分。套餐与积分独立查询，缺少其中一项时仍会显示另一项。积分按未过期批次汇总，最多读取 100 批，明细不完整时省略合计。
 
-## 工作原理
+`auto-checkin` 默认开启，可在 CPA 插件设置中随时切换。插件启动 20 秒后首次检查，之后每 20 分钟检查一次。每天北京时间 10:00 后，对所有启用账号执行签到。关闭自动签到不影响手动签到和 OAuth 续期。签到领取积分，不会触发重置卡领取。
 
-| 用途 | 方法与端点 |
-|---|---|
-| 设备码 | `POST https://account.minimax.cn/oauth2/device/code` |
-| 换 token | `POST https://account.minimax.cn/oauth2/token`（device_code / refresh_token） |
-| 对话 | `POST https://agent.minimax.cn/mavis/api/v1/llm/v1/messages`（**Anthropic Messages**） |
-| 积分 | `GET https://agent.minimax.cn/minimax-cloud/api/v1/credit/details?page_size=100` |
-| 套餐 | `GET https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=desktop`（国际站使用 `platform.minimax.io`） |
-| 签到 | `POST https://agent.minimax.cn/minimax-cloud/api/v1/signin/claim`（`x-signature` + `yy` + `timezone_id`） |
+| 入口 | 用途 |
+| --- | --- |
+| `POST /v0/management/checkin` | 使用 CPA 管理密钥为全部启用账号签到 |
 
-请求头必须是 Code 客户端的形状：
+凭证文件保存在 CPA 的 `oauth.auth-dir` 下，新文件名可能包含账号 ID、昵称和套餐，分享日志或截图前请遮盖这些信息。
 
-```
-Authorization: Bearer <mmoat_…>     # 只能用这个，x-api-key 会 401
-x-api-key: sk-xxx                   # 占位，网关忽略
-User-Agent: MiniMaxAgent
-X-Mavis-Agent-Id: main
-anthropic-version: 2023-06-01
-```
-
-### 插件 ABI
-
-| 能力 | 用途 |
-|---|---|
-| `auth_provider` | `auth.parse` / `auth.login.start` / `auth.login.poll` / `auth.refresh` |
-| `model_provider` | `model.static` / `model.for_auth` |
-| `executor` | `executor.execute` / `execute_stream`（`host.stream.emit` 推流）/ `count_tokens` |
-
-> **`host.stream.emit` 的 chunk 必须一行一个**（`data: {…}\n` 单独一块，`event: …\n`、空行各自一块）。
-> 宿主的 claude→openai / claude→responses 流式转换器是先 `bytes.HasPrefix(chunk, "data:")` 再解析的，
-> 把 `event:`+`data:` 打包成一帧发过去会被整帧丢弃，表现成无法定位的
-> `empty_stream: upstream stream closed before first payload`（同协议直透 `/v1/messages` 时看不出来）。
-> 逐行发和宿主内置 claude executor 的行为一致，字节流重组后客户端看到的 SSE 不变。
-| `quota_provider` | `quota.describe` / `quota.fetch` |
-| `management_api` | `/status`、`/checkin` |
-
-`ABIVersion = 1`、`SchemaVersion = 6`（对应 CLIProxyAPI v8.0.20+）。
-
-## 构建
+## 开发与验证
 
 ```bash
-# 本机
-./scripts/build.sh
-
-# 指定平台 + 打商店格式的 zip
-GOOS=linux GOARCH=arm64 ./scripts/build.sh --package
+go test -race -count=1 ./...
+go vet ./...
+bash scripts/build.sh --package
 ```
 
-产物：
-
-```
-dist/minimax-code.dylib
-dist/minimax-code_0.2.0_darwin_arm64.zip
-dist/checksums.txt
-```
-
-打 tag（`v0.2.0`）会触发 GitHub Actions，在 darwin/linux/windows 的原生 runner 上各编一份并自动发布 release。
-
-## 测试桩
-
-`testharness/` 是一个 dlopen 驱动，不启动 CPA 就能验证 ABI 与上游链路：
-
-```bash
-cd testharness && CGO_ENABLED=1 go build -o /tmp/plugtest .
-/tmp/plugtest ../dist/minimax-code.dylib register   # 只看注册 JSON
-/tmp/plugtest ../dist/minimax-code.dylib quota      # 额度
-/tmp/plugtest ../dist/minimax-code.dylib login      # 发起设备码，打印 URL
-/tmp/plugtest ../dist/minimax-code.dylib poll       # 轮询，成功后写 /tmp/mm-auth.json
-```
-
-> `auth.refresh` 会**轮换 refresh token**。测试桩默认读 `~/.minimax` 的登录态，跑之前先备份那两个 json，
-> 跑完把新 token 写回，否则 MiniMax Code 桌面端会被登出。
-
-## 已知限制
-
-1. **文件名是登录时的快照**。账号改名或套餐变化后，额度页会重新查询套餐，文件名保持不变。
-2. **签到使用 `user_id=0`**。服务端按 access token 识别账号，登录时取得的 Matrix ID 仅用于命名。
-3. **`model_prefix` 不生效**：插件 provider 的前缀来自 auth 的 `Prefix` 字段，config 里的 `model_prefix` 不会自动传下去，插件声明的模型 ID 见上表。
-4. **私有端点**：`/mavis/api/v1/llm/v1/messages` 是 Code 客户端的内部路由，上游改版即失效。base-url 和 headers 都可以在 `upstream.go` 一处改掉。
-5. **设备码登录会话在插件内存里**：宿主要求 `auth.login.start` 返回的 `State` ≤128 字符且只含 `[A-Za-z0-9._-]`，所以 `device_code` + PKCE verifier 只能留在插件进程内，`State` 只是一个 32 位短 token。代价是宿主重启或插件热重载会丢弃未完成的登录，面板上重新点一次即可（`auth.login.poll` 会明确报「登录会话已过期或不存在」）。
-
-## 安全与隐私
-
-这个仓库**不含任何凭据、账号或本机信息**，也不采集任何数据。上线前做过一次逐项核查：
-
-| 检查项 | 结果 |
-|---|---|
-| 令牌 / 私钥（`mmoat_` / `mmort_` / `sk-` / `ghp_` / PEM） | 无（README 里只有占位符 `<mmoat_…>`） |
-| 本机路径与用户名（`/Users/…`、`/home/…`） | 无 |
-| 邮箱、手机号、QQ | 无（提交身份用的是 GitHub noreply） |
-| 真实 uid / 账号标识 | 无（示例一律用 `<name>` / `<uid>`） |
-| `auth/`、`.env`、`config.json` 等凭据文件 | 未跟踪，且已写进 `.gitignore` |
-
-**运行时的数据流向**（全部在你本机与 MiniMax 官方端点之间，插件不向外发任何东西）：
-
-```
-你的客户端 ──► CPA(127.0.0.1:8317) ──► 本插件 ──► agent.minimax.cn
-                    │                      │
-                    └─ auth/*.json         └─ 只做 Bearer 转发，不落盘、不上报
-```
-
-- 凭据由宿主写在 `$CPA_HOME/auth/` 下，权限 `0600`，文件名可能包含账号昵称和套餐，请勿公开。
-- 插件不写日志文件、不埋点、不请求第三方域名，登录、模型调用及额度查询使用 MiniMax 官方服务。
-- `testharness/` 会读 `~/.minimax` 的登录态做验证，**它只是本地调试工具，不会被 CPA 加载**。
-
-仓库自带一个推送前自检脚本，上面这些项它会逐条扫一遍：
-
-```bash
-./scripts/audit.sh
-AUDIT_EXTRA='你的本机用户名|你的邮箱' ./scripts/audit.sh   # 追加本机专属词
-```
-
-> 提交前请自行确认：`git log -1 --format='%an <%ae>'` 显示的是你希望公开的身份。
-> 本仓库首次提交已使用 `22903680+ThomasJLasky@users.noreply.github.com`，避免暴露真实邮箱。
+打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](models.go)，套餐查询见 [subscription.go](subscription.go)，签到调度见 [checkin.go](checkin.go)。[testharness](testharness/) 是独立调试工具，部分命令会读取本机 MCode 凭证，请使用隔离的测试账号。
 
 ## 免责声明
 
@@ -315,7 +160,7 @@ AUDIT_EXTRA='你的本机用户名|你的邮箱' ./scripts/audit.sh   # 追加�
 2. **共享 / 转售 / 多人拼车额度存在风控与封号风险**，后果由使用者自行承担。请遵守 [MiniMax 服务条款](https://www.minimax.io/terms) 及你所在地区的法律法规。
 3. **走的是客户端内部路由**（`/mavis/api/v1/llm/v1/messages` 等），不是公开 API。上游随时可能改版、限流或封禁，导致插件失效；作者不承诺可用性与兼容性。
 4. **按「现状」提供，不附带任何明示或暗示的担保**（包括但不限于适销性、特定用途适用性、不侵权）。因使用本软件造成的任何直接或间接损失（含额度损失、账号受限、数据损坏），作者不承担责任。
-5. **不要把你的 `auth/*.json`、`~/.minimax` 目录或任何令牌提交到公开仓库**。本仓库的 `.gitignore` 已覆盖常见凭据文件，但这不构成任何保证。
+5. **不要把你的 `auth/*.json`、`~/.minimax` 目录或任何令牌提交到公开仓库**。提交前请检查暂存区，尤其是 JSON 凭证和配置文件。
 6. 如果你 fork 或二次分发，请保留本免责声明，并自行承担合规责任。
 
 **下载或使用即表示你已阅读、理解并同意上述条款。** 如果你不同意，请不要使用本软件。
