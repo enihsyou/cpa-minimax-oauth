@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 )
 
-const pluginVersion = "0.6.1+local.oauth.5"
+// 发布构建由 scripts/build.sh 从 Git 标签注入版本。
+var pluginVersion = "0.0.0-dev"
 
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
@@ -117,8 +118,8 @@ func pluginRegistration() registration {
 		Metadata: metadata{
 			Name:             "minimax-code",
 			Version:          pluginVersion,
-			Author:           "local",
-			GitHubRepository: "https://github.com/ThomasJLasky/cpa-minimax-code",
+			Author:           "enihsyou",
+			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",
 			Logo:             "",
 			ConfigFields: []configField{
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天北京时间 10:00 后自动签到，关闭后仍可手动签到。"},

@@ -26,7 +26,32 @@
 
 ## 安装
 
-**请从包含本 README 的源码构建。** 本 Fork 尚未发布独立安装包。仓库中的 `registry.json` 仍指向原版，直接从该商店源安装或更新会得到原作者的版本。
+### 插件商店
+
+本 Fork 的 [registry.json](registry.json) 合入 `main` 并发布首个正式版后，可在 CPA 的 `plugins.store-sources` 中追加以下地址。若 [Releases](https://github.com/enihsyou/cpa-minimax-code/releases) 还没有正式版，请先从源码构建。
+
+```yaml
+plugins:
+  enabled: true
+  store-sources:
+    - "https://raw.githubusercontent.com/enihsyou/cpa-minimax-code/main/registry.json"
+```
+
+刷新商店，搜索 **MiniMax OAuth**，确认仓库是 `enihsyou/cpa-minimax-code` 再安装。原版与本 Fork 使用相同的插件 ID，避免同时订阅两份同名插件。安装完成后，直接跳到[登录 MiniMax](#4-登录-minimax)。
+
+### 从 Release 手动安装
+
+从 [Releases](https://github.com/enihsyou/cpa-minimax-code/releases) 下载匹配 CPA 平台的 ZIP 和同一版本的 `checksums.txt`。支持 Linux 和 macOS 的 AMD64、ARM64，以及 Windows AMD64。安装预发布版时也可用这个方法。
+
+以 Linux AMD64 为例，在下载目录执行以下命令（将示例版本号换成下载的版本），再按下文第 2 步安装。
+
+```bash
+VERSION=0.7.0
+ZIP="minimax-code_${VERSION}_linux_amd64.zip"
+grep -F "  $ZIP" checksums.txt | sha256sum --check - && unzip "$ZIP" -d dist
+```
+
+### 从源码安装
 
 已在 CPA v8.1.31 验证。插件是加载到 CPA 进程中的动态库，操作系统、CPU 架构和运行库需要与 **CPA 所在环境**匹配。用 Mac 管理 Linux 容器时，请为 Linux 构建。
 
@@ -151,6 +176,21 @@ bash scripts/build.sh --package
 ```
 
 打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](models.go)，套餐查询见 [subscription.go](subscription.go)，签到调度见 [checkin.go](checkin.go)。[testharness](testharness/) 是独立调试工具，部分命令会读取本机 MCode 凭证，请使用隔离的测试账号。
+
+## 发布新版本
+
+[Release 工作流](.github/workflows/release.yml) 从 Git 标签读取版本，自动写入插件和 ZIP 文件名。无需手改 Go 源码。本地构建默认使用 `0.0.0-dev`，可用 `VERSION=0.7.0 bash scripts/build.sh --package` 指定版本。
+
+- **试打包**：工作流合入默认分支后，进入 GitHub 的 Actions → Release → Run workflow，选中待测分支。手动运行只生成 `release-assets` 构建产物，不打标签、不发布。
+- **预发布**：推送形如 `v0.7.0-rc.1` 的标签，生成 GitHub Pre-release。也支持 `alpha.N` 和 `beta.N`。预发布版不会被标为 Latest。
+- **正式发布**：在准备发布的提交上创建并推送 `vX.Y.Z` 标签。下面以 `v0.7.0` 为例。
+
+```bash
+git tag -a v0.7.0 -m "MiniMax OAuth v0.7.0"
+git push origin refs/tags/v0.7.0
+```
+
+工作流先运行静态检查和竞态测试，再构建五个平台的动态库，逐包检查文件名、内容、系统和架构。全部通过后才创建 Release，附带自动生成的更新说明、五个 ZIP 和一份 `checksums.txt`。发布使用 GitHub 自带的 `GITHUB_TOKEN`，仅发布任务需要仓库内容写权限。
 
 ## 免责声明
 

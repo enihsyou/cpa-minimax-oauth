@@ -1,118 +1,122 @@
-name: release
+name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "要发布的 tag（例如 v0.2.0）"
-        required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        name: Resolve version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            version="0.0.0-dev.${GITHUB_RUN_ID}"
+          elif [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            echo "::error::Expected vX.Y.Z or vX.Y.Z-{alpha,beta,rc}.N"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            goos: darwin
-            goarch: arm64
-          # darwin/amd64 在 Apple Silicon 上交叉编译，避免 macos-13（Intel）排队
-          - os: macos-14
-            goos: darwin
-            goarch: amd64
-          - os: ubuntu-22.04
-            goos: linux
-            goarch: amd64
-          - os: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
-          - os: windows-2022
-            goos: windows
-            goarch: amd64
+          - {os: macos-15, goos: darwin, arch: arm64}
+          - {os: macos-15, goos: darwin, arch: amd64}
+          - {os: ubuntu-22.04, goos: linux, arch: amd64}
+          - {os: ubuntu-22.04-arm, goos: linux, arch: arm64}
+          - {os: windows-2025, goos: windows, arch: amd64}
     runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.24"
-
-      - name: build + package
+          go-version: stable
+      - name: Build and package
         shell: bash
         env:
           GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-        run: ./scripts/build.sh --package
-
-      - name: smoke test zip layout
+          GOARCH: ${{ matrix.arch }}
+        run: bash scripts/build.sh --package
+      - name: Load plugin and verify registration
+        if: runner.os != 'Windows' && !(runner.os == 'macOS' && matrix.arch == 'amd64')
         shell: bash
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
         run: |
-          set -euo pipefail
-          VERSION="$(grep -o 'pluginVersion = "[^"]*"' dispatch.go | head -1 | cut -d'"' -f2)"
-          case "$GOOS" in
-            darwin) EXT=dylib ;;
-            windows) EXT=dll ;;
-            *) EXT=so ;;
-          esac
-          ZIP="dist/minimax-code_${VERSION}_${GOOS}_${GOARCH}.zip"
-          echo "checking $ZIP"
-          test -f "$ZIP"
-          PY="$(command -v python3 || command -v python)"
-          "$PY" - "$ZIP" "minimax-code.${EXT}" <<'PY'
-          import sys, zipfile
-          name, expected = sys.argv[1], sys.argv[2]
-          with zipfile.ZipFile(name) as zf:
-              names = zf.namelist()
-              assert names == [expected], f"zip layout unexpected: {names}"
-              info = zf.infolist()[0]
-              assert info.file_size > 0, "artifact is empty"
-          print(f"ok: {name} -> {names}")
-          PY
-
-
-      - uses: actions/upload-artifact@v4
+          lib=./dist/minimax-code.so
+          if [[ "$RUNNER_OS" == macOS ]]; then lib=./dist/minimax-code.dylib; fi
+          go run ./testharness "$lib" register | grep -F "\"Version\": \"$VERSION\""
+      - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.goos }}-${{ matrix.goarch }}
-          path: |
-            dist/*.zip
-            dist/checksums.txt
+          name: package-${{ matrix.goos }}-${{ matrix.arch }}
+          path: dist/*.zip
           if-no-files-found: error
+          overwrite: true
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
+  verify:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          path: artifacts
+          go-version: stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: out
+      - name: Verify all platforms and generate SHA-256 checksums
+        run: python3 scripts/check_packages.py out "${{ needs.prepare.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: out/
+          if-no-files-found: error
+          overwrite: true
 
-      - name: merge checksums
-        shell: bash
+  publish:
+    if: github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: out
+      - name: Publish GitHub Release
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          mkdir -p out
-          find artifacts -name '*.zip' -exec cp {} out/ \;
-          # 各平台 job 各自写了一份 checksums.txt，这里重新算一遍保证一致
-          cd out
-          sha256sum *.zip > checksums.txt
-          ls -la
-          cat checksums.txt
-
-      - name: publish
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: ${{ github.event.inputs.tag || github.ref_name }}
-          files: |
-            out/*.zip
-            out/checksums.txt
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+          sha256sum --check checksums.txt
+          args=(--verify-tag --generate-notes --title "MiniMax OAuth $GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" *.zip checksums.txt

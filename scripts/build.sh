@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PLUGIN_ID="minimax-code"
-VERSION="$(grep -o 'pluginVersion = "[^"]*"' dispatch.go | head -1 | cut -d'"' -f2)"
+VERSION="${VERSION:-0.0.0-dev}"
 GOOS="${GOOS:-$(go env GOOS)}"
 GOARCH="${GOARCH:-$(go env GOARCH)}"
 
@@ -23,7 +23,7 @@ mkdir -p dist
 OUT="dist/${PLUGIN_ID}.${EXT}"
 
 # 在 Apple Silicon 上交叉编 darwin/amd64：clang 支持 -arch，不需要 Intel 机器。
-HOST_GOARCH="$(go env GOARCH)"
+HOST_GOARCH="$(go env GOHOSTARCH)"
 if [[ "$GOOS" == "darwin" && "$GOARCH" == "amd64" && "$HOST_GOARCH" == "arm64" ]]; then
   export CC="clang -arch x86_64"
   echo "cross-compiling darwin/amd64 with CC='$CC'"
@@ -31,7 +31,7 @@ fi
 
 echo "building ${PLUGIN_ID} v${VERSION} for ${GOOS}/${GOARCH}"
 CGO_ENABLED=1 GOOS="$GOOS" GOARCH="$GOARCH" \
-  go build -trimpath -buildmode=c-shared -o "$OUT" .
+  go build -trimpath -buildmode=c-shared -ldflags="-X main.pluginVersion=$VERSION" -o "$OUT" .
 
 echo "artifact: $OUT"
 file "$OUT" 2>/dev/null || true

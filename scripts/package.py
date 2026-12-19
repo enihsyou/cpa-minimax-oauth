@@ -33,8 +33,12 @@ def main() -> None:
 
     sums = os.path.join(args.outdir, "checksums.txt")
     line = f"{digest}  {name}\n"
-    with open(sums, "a", encoding="utf-8") as fh:
-        fh.write(line)
+    existing = []
+    if os.path.exists(sums):
+        with open(sums, encoding="utf-8") as fh:
+            existing = [row for row in fh if not row.endswith(f"  {name}\n")]
+    with open(sums, "w", encoding="utf-8", newline="\n") as fh:
+        fh.writelines(sorted(existing + [line]))
 
 
 if __name__ == "__main__":
