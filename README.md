@@ -38,7 +38,9 @@ MiniMax Code 账号可以同时拥有套餐额度和签到积分。想把它给 
 
 ## 安装
 
-### 从插件商店（推荐）
+本地版 `0.6.1+local.ids.2` 使用下表中的 API 模型 ID。请运行 `bash scripts/build.sh` 后按手动安装步骤加载动态库。通过插件商店更新会覆盖本地版。
+
+### 从插件商店安装上游版本
 
 ```yaml
 plugins:
@@ -84,12 +86,12 @@ grep "minimax-code" "$CPA_HOME/cliproxyapi.log" | tail -3
 
 | 客户端 ID | 上游 model | 上下文 | 最大输出 |
 |---|---|---|---|
-| `mm-m4` | `MiniMax-M4` | 1,000,000 | 262,144 |
-| `mm-deepseek-flash` | `DeepSeek-Flash` | 1,000,000 | 393,216 |
-| `mm-m3.1-flash` | `MiniMax-M3.1-Flash` | 1,000,000 | 512,000 |
-| `mm-m3` | `MiniMax-M3` | 1,000,000 | 512,000 |
-| `mm-m2.7` | `MiniMax-M2.7` | 204,800 | 131,072 |
-| `mm-m2.7-highspeed` | `MiniMax-M2.7-highspeed` | 204,800 | 131,072 |
+| `MiniMax-M4` | `MiniMax-M4` | 1,000,000 | 262,144 |
+| `DeepSeek-V4.1-Flash-1217` | `DeepSeek-Flash` | 1,000,000 | 393,216 |
+| `MiniMax-M3.1-Flash` | `MiniMax-M3.1-Flash` | 1,000,000 | 512,000 |
+| `MiniMax-M3` | `MiniMax-M3` | 1,000,000 | 512,000 |
+| `MiniMax-M2.7` | `MiniMax-M2.7` | 204,800 | 131,072 |
+| `MiniMax-M2.7-highspeed` | `MiniMax-M2.7-highspeed` | 204,800 | 131,072 |
 
 M4 和 DeepSeek Flash 的上下文与输出上限按 models.dev 的 `minimax-cn-coding-plan` 目录填写。
 官方说明见 [MiniMax 文本模型列表](https://platform.minimaxi.com/docs/guides/text-models-matrix) 和 [DeepSeek 对话补全接口](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)。
@@ -105,7 +107,7 @@ M4 和 DeepSeek Flash 的上下文与输出上限按 models.dev 的 `minimax-cn-
 > `message_start` 帧上拦，不会先吐内容），并在宿主日志里留一条
 > `minimax-code: upstream switched model`。上游改名当天靠这个发现，而不是事后猜。
 
-> 用 `mm-` 前缀是刻意的：宿主按模型 id 去重、priority 高的胜出，`minimax-m3` 这类裸名容易被别的插件（比如 WorkBuddy）遮住。
+> 旧配置中的 `mm-*` 请改用表中的客户端 ID，注意大小写。宿主按模型 ID 去重，多个插件提供同名模型时，优先级高的插件胜出。
 
 ## 客户端接入
 
@@ -113,7 +115,7 @@ M4 和 DeepSeek Flash 的上下文与输出上限按 models.dev 的 `minimax-cn-
 # Claude Code / 任何 Anthropic 客户端
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8317
 export ANTHROPIC_API_KEY=<CPA api-key>
-export ANTHROPIC_MODEL=mm-m3.1-flash
+export ANTHROPIC_MODEL=MiniMax-M3.1-Flash
 claude
 ```
 
@@ -121,7 +123,7 @@ claude
 # OpenAI 协议（宿主自动翻译）
 curl http://127.0.0.1:8317/v1/chat/completions \
   -H "Authorization: Bearer $K" -H "Content-Type: application/json" \
-  -d '{"model":"mm-m3.1-flash","messages":[{"role":"user","content":"hi"}],"max_tokens":256}'
+  -d '{"model":"MiniMax-M3.1-Flash","messages":[{"role":"user","content":"hi"}],"max_tokens":256}'
 ```
 
 ```bash
@@ -129,7 +131,7 @@ curl http://127.0.0.1:8317/v1/chat/completions \
 curl http://127.0.0.1:8317/v1/messages \
   -H "x-api-key: $K" -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
-  -d '{"model":"mm-m3.1-flash","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"MiniMax-M3.1-Flash","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}'
 ```
 
 > ⚠️ 这几个模型会先输出 thinking，`max_tokens` 给小了正文会是空的（`stop_reason=max_tokens`）。建议 ≥ 256。
@@ -274,7 +276,7 @@ cd testharness && CGO_ENABLED=1 go build -o /tmp/plugtest .
 
 1. **多账号会撞名**：设备码响应里没有 `uid`，凭证文件名用 label，第二个同 label 的账号会覆盖第一个。
 2. **签到归因用 `user_id=0`**：拿不到 `realUserID`，服务端按 token 认账号；实测可正常 claim，但出现 `not-claimable` 时需补一次 `user/info`。
-3. **`model_prefix` 不生效**：插件 provider 的前缀来自 auth 的 `Prefix` 字段，config 里的 `model_prefix` 不会自动传下去，所以模型 id 是硬编码的 `mm-*`。
+3. **`model_prefix` 不生效**：插件 provider 的前缀来自 auth 的 `Prefix` 字段，config 里的 `model_prefix` 不会自动传下去，插件声明的模型 ID 见上表。
 4. **私有端点**：`/mavis/api/v1/llm/v1/messages` 是 Code 客户端的内部路由，上游改版即失效。base-url 和 headers 都可以在 `upstream.go` 一处改掉。
 5. **设备码登录会话在插件内存里**：宿主要求 `auth.login.start` 返回的 `State` ≤128 字符且只含 `[A-Za-z0-9._-]`，所以 `device_code` + PKCE verifier 只能留在插件进程内，`State` 只是一个 32 位短 token。代价是宿主重启或插件热重载会丢弃未完成的登录，面板上重新点一次即可（`auth.login.poll` 会明确报「登录会话已过期或不存在」）。
 

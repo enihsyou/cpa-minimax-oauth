@@ -7,15 +7,23 @@ import (
 	"testing"
 )
 
-func TestAdditionalModels(t *testing.T) {
+func TestModelCatalogAndRouting(t *testing.T) {
 	models := pluginModels()
-	for _, tc := range []struct {
+	cases := []struct {
 		id, name        string
 		context, maxOut int64
 	}{
-		{"mm-m4", "MiniMax-M4", 1000000, 262144},
-		{"mm-deepseek-flash", "DeepSeek-Flash", 1000000, 393216},
-	} {
+		{"MiniMax-M4", "MiniMax-M4", 1000000, 262144},
+		{"DeepSeek-V4.1-Flash-1217", "DeepSeek-Flash", 1000000, 393216},
+		{"MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash", 1000000, 512000},
+		{"MiniMax-M3", "MiniMax-M3", 1000000, 512000},
+		{"MiniMax-M2.7", "MiniMax-M2.7", 204800, 131072},
+		{"MiniMax-M2.7-highspeed", "MiniMax-M2.7-highspeed", 204800, 131072},
+	}
+	if len(models) != len(cases) {
+		t.Fatalf("got %d models, want %d", len(models), len(cases))
+	}
+	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
 			i := slices.IndexFunc(models, func(m modelInfo) bool { return m.ID == tc.id })
 			if i < 0 {

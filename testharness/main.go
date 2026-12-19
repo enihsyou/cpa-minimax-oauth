@@ -277,10 +277,10 @@ func main() {
 	reqBody, _ := json.Marshal(map[string]any{
 		"AuthID":       "local",
 		"AuthProvider": "minimax-code",
-		"Model":        "minimax-m3.1-flash",
+		"Model":        "MiniMax-M3.1-Flash",
 		"Format":       "anthropic",
 		"Stream":       false,
-		"Payload":      []byte(`{"model":"minimax-m3.1-flash","max_tokens":32,"messages":[{"role":"user","content":"只回复两个字：通了"}]}`),
+		"Payload":      []byte(`{"model":"MiniMax-M3.1-Flash","max_tokens":32,"messages":[{"role":"user","content":"只回复两个字：通了"}]}`),
 		"StorageJSON":  storage,
 	})
 	fmt.Println("\n== executor.execute ==")
