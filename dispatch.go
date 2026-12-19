@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 )
 
 // 发布构建由 scripts/build.sh 从 Git 标签注入版本。
@@ -28,7 +29,17 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 
 	case methodModelRegister:
 		return okEnvelope(modelRegistrationResponse{Provider: providerKey, Models: pluginModels()})
-	case methodModelStatic, methodModelForAuth:
+	case methodModelForAuth:
+		var req authModelRequest
+		if err := json.Unmarshal(request, &req); err != nil {
+			return nil, err
+		}
+		st, err := decodeStorage(req.StorageJSON)
+		if err == nil {
+			return okEnvelope(modelResponse{Provider: providerKey, Models: modelsForAccount(ctx, st)})
+		}
+		fallthrough
+	case methodModelStatic:
 		return okEnvelope(modelResponse{Provider: providerKey, Models: pluginModels()})
 
 	case methodAuthIdentifier:

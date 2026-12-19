@@ -30,22 +30,26 @@ var modelSpecs = []modelSpec{
 func pluginModels() []modelInfo {
 	out := make([]modelInfo, 0, len(modelSpecs))
 	for _, spec := range modelSpecs {
-		out = append(out, modelInfo{
-			ID:                         spec.ID,
-			Object:                     "model",
-			OwnedBy:                    providerKey,
-			Type:                       "chat",
-			DisplayName:                spec.Display,
-			Name:                       spec.Upstream,
-			ContextLength:              spec.Context,
-			MaxCompletionTokens:        spec.MaxOut,
-			InputTokenLimit:            spec.Context,
-			OutputTokenLimit:           spec.MaxOut,
-			SupportedGenerationMethods: []string{"chat"},
-			UserDefined:                true,
-		})
+		out = append(out, spec.info())
 	}
 	return out
+}
+
+func (spec modelSpec) info() modelInfo {
+	return modelInfo{
+		ID:                         spec.ID,
+		Object:                     "model",
+		OwnedBy:                    providerKey,
+		Type:                       "chat",
+		DisplayName:                spec.Display,
+		Name:                       spec.Upstream,
+		ContextLength:              spec.Context,
+		MaxCompletionTokens:        spec.MaxOut,
+		InputTokenLimit:            spec.Context,
+		OutputTokenLimit:           spec.MaxOut,
+		SupportedGenerationMethods: []string{"chat"},
+		UserDefined:                true,
+	}
 }
 
 func upstreamModel(id string) string {

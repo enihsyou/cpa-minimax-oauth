@@ -78,20 +78,27 @@ type registrationCaps struct {
 
 // ---------------------------------------------------------------- 模型
 
+type thinkingSupport struct {
+	Levels      []string
+	ZeroAllowed bool
+}
 type modelInfo struct {
-	ID                         string   `json:"ID"`
-	Object                     string   `json:"Object,omitempty"`
-	OwnedBy                    string   `json:"OwnedBy,omitempty"`
-	Type                       string   `json:"Type,omitempty"`
-	DisplayName                string   `json:"DisplayName,omitempty"`
-	Name                       string   `json:"Name,omitempty"`
-	Description                string   `json:"Description,omitempty"`
-	ContextLength              int64    `json:"ContextLength,omitempty"`
-	MaxCompletionTokens        int64    `json:"MaxCompletionTokens,omitempty"`
-	InputTokenLimit            int64    `json:"InputTokenLimit,omitempty"`
-	OutputTokenLimit           int64    `json:"OutputTokenLimit,omitempty"`
-	SupportedGenerationMethods []string `json:"SupportedGenerationMethods,omitempty"`
-	UserDefined                bool     `json:"UserDefined,omitempty"`
+	Thinking                   *thinkingSupport `json:"Thinking,omitempty"`
+	SupportedInputModalities   []string         `json:"SupportedInputModalities,omitempty"`
+	SupportedOutputModalities  []string         `json:"SupportedOutputModalities,omitempty"`
+	ID                         string           `json:"ID"`
+	Object                     string           `json:"Object,omitempty"`
+	OwnedBy                    string           `json:"OwnedBy,omitempty"`
+	Type                       string           `json:"Type,omitempty"`
+	DisplayName                string           `json:"DisplayName,omitempty"`
+	Name                       string           `json:"Name,omitempty"`
+	Description                string           `json:"Description,omitempty"`
+	ContextLength              int64            `json:"ContextLength,omitempty"`
+	MaxCompletionTokens        int64            `json:"MaxCompletionTokens,omitempty"`
+	InputTokenLimit            int64            `json:"InputTokenLimit,omitempty"`
+	OutputTokenLimit           int64            `json:"OutputTokenLimit,omitempty"`
+	SupportedGenerationMethods []string         `json:"SupportedGenerationMethods,omitempty"`
+	UserDefined                bool             `json:"UserDefined,omitempty"`
 }
 
 type modelResponse struct {

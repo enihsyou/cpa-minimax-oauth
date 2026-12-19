@@ -55,7 +55,7 @@ func handleManagement(ctx context.Context, request []byte) (any, error) {
 
 func buildStatus() []byte {
 	payload := map[string]any{
-		"plugin":  "minimax-cpa-plugin",
+		"plugin":  pluginID,
 		"version": pluginVersion,
 		"models":  pluginModels(),
 		"checkin": checkinState(),

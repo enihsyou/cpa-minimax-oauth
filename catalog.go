@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type catalogModel struct {
+	Name       string
+	Enabled    *bool
+	Limit      struct{ Context, Output int64 }
+	Modalities struct{ Input, Output []string }
+	Windows    []int64               `json:"context_window_options"`
+	Efforts    []string              `json:"effort_options"`
+	Thinking   struct{ Mode string } `json:"thinking_config"`
+}
+
+type catalogConfig struct {
+	Order  []string `json:"model_order"`
+	Models map[string]catalogModel
+}
+
+func (c catalogConfig) chatModels() []modelInfo {
+	var out []modelInfo
+	// model_order 只指定顺序，未列出的新模型也要注册。
+	for _, id := range append(slices.Clone(c.Order), slices.Sorted(maps.Keys(c.Models))...) {
+		m, ok := c.Models[id]
+		delete(c.Models, id)
+		if !ok || id == "" || m.Enabled != nil && !*m.Enabled || len(m.Modalities.Output) > 0 && !slices.Contains(m.Modalities.Output, "text") {
+			continue
+		}
+		if slices.ContainsFunc([]string{"image", "video", "speech", "music", "audio", "hailuo", "embed", "rerank", "tts"}, func(kind string) bool { return strings.Contains(strings.ToLower(id), kind) }) {
+			continue
+		}
+		spec := modelSpec{ID: id, Upstream: id, Display: firstNonEmpty(m.Name, id), Context: m.Limit.Context, MaxOut: m.Limit.Output}
+		for _, window := range m.Windows {
+			spec.Context = max(spec.Context, window)
+		}
+		// 目录的 limit 是默认窗口和输出设置，已验证的最大值与 API 别名另行维护。
+		for _, known := range modelSpecs {
+			if known.Upstream == id || known.ID == id {
+				spec = known
+				break
+			}
+		}
+		info := spec.info()
+		info.SupportedInputModalities = m.Modalities.Input
+		info.SupportedOutputModalities = m.Modalities.Output
+		mode := m.Thinking.Mode
+		if mode != "forced_off" && (len(m.Efforts) > 0 || mode == "switchable" || mode == "forced_on") {
+			info.Thinking = &thinkingSupport{Levels: slices.DeleteFunc(m.Efforts, func(e string) bool { return e == "default" }), ZeroAllowed: mode == "switchable"}
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+var catalogs sync.Map
+
+func modelsForAccount(ctx context.Context, st storage) []modelInfo {
+	key := sha256.Sum256([]byte(st.Region + "\x00" + st.AccessToken))
+	if cached, ok := catalogs.Load(key); ok {
+		return cached.([]modelInfo)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	site := siteFor(st.Region)
+	region := "cn"
+	if langFor(st.Region) == "en" {
+		region = "en"
+	}
+	target := strings.TrimSuffix(site.llm, "/llm/v1") + "/models?region=" + region + "&buildEnv=prod"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return pluginModels()
+	}
+	req.Header.Set("Authorization", "Bearer "+st.AccessToken)
+	req.Header.Set("User-Agent", desktopUA)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Mavis-Agent-Id", "main")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return pluginModels()
+	}
+	defer resp.Body.Close()
+	var snapshot struct {
+		TTL       int `json:"ttlSeconds"`
+		Providers []struct {
+			ProviderID string
+			Config     catalogConfig
+		}
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&snapshot) != nil {
+		return pluginModels()
+	}
+	for _, p := range snapshot.Providers {
+		if p.ProviderID != "minimax" || p.Config.Models == nil {
+			continue
+		}
+		models := p.Config.chatModels()
+		ttl := snapshot.TTL
+		if ttl <= 0 {
+			ttl = 300
+		}
+		if _, loaded := catalogs.LoadOrStore(key, models); !loaded {
+			time.AfterFunc(time.Duration(min(ttl, 3600))*time.Second, func() { catalogs.Delete(key) })
+		}
+		return models
+	}
+	return pluginModels()
+}
