@@ -16,10 +16,10 @@
 
 | 功能 | 原版 v0.6.1 | 本 Fork |
 | --- | --- | --- |
-| 额度 | 签到积分 | 增加个人套餐档位、5 小时和每周剩余额度及重置时间。积分批次不完整时隐藏合计 |
-| 模型 | 支持到 M3.1 Flash | 持续跟进 MiniMax Code 的新模型，例如 M4 和 DeepSeek Flash |
+| 额度 | 签到积分 | 显示套餐档位、到期日、5 小时和周额度、剩余 Token 及免费和付费积分 |
+| 模型 | 支持到 M3.1 Flash | 按账号发现新模型和思考强度，内置 M4、DeepSeek Flash 等模型的映射 |
 | 客户端模型名 | `mm-*` 别名 | 与订阅 API Key 渠道一致，见[模型表](#模型) |
-| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 显示为 MiniMax，Provider 为 `minimax`，新文件名可包含账号和套餐 |
+| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 国内站和国际站分别登录，凭证 Provider 为 `minimax`，新文件名可包含账号和套餐 |
 | 自动签到 | 默认运行 | 可开关、可设置每日签到时间，单个账号出错时只重试该账号 |
 | 手动签到 | 可从匿名控制台触发 | 仅允许通过管理密钥触发 |
 | 续期失败处理 | 根据上游错误判断是否需要登录 | 限制 OAuth 请求耗时，避免把代理错误页误判为凭证失效 |
@@ -88,18 +88,20 @@ plugins:
   configs:
     cpa-minimax-oauth:
       enabled: true
-      region: cn
+      max-concurrency: 0
       auto-checkin: true
       checkin-time: "10:00"
 ```
+
+`max-concurrency` 控制每份凭证的并发推理请求数，默认 `0` 表示不限。设为正整数后，超出上限的请求会排队。流式请求直到流结束才释放名额，签到和额度查询不占用名额。
 
 重启 CPA，确认插件列表里出现已启用的 `cpa-minimax-oauth`。如果没有出现，先检查 `dir` 指向的目录、动态库架构和 CPA 启动日志。
 
 ### 4. 登录 MiniMax
 
-在 CPA 管理面板的 **OAuth 登录 → MiniMax** 发起登录，按提示打开验证页面并完成设备授权。国内站使用 `cn`，国际站使用 `global`。授权完成后，在凭证列表中确认 `minimax` 账号处于启用状态。
+在 CPA 管理面板打开 **OAuth 登录**，国内站选 **MiniMax Code**（`minimax-code`），国际站选 **MiniMax Code Global**（`minimax-code-global`）。按提示打开验证页面并完成设备授权。授权完成后，在凭证列表中确认 `minimax` 账号处于启用状态。
 
-网关可以独立登录，无需在服务器上安装 MiniMax Code。请勿从电脑复制 MCode 的令牌给网关共用，刷新令牌轮换时，另一个客户端可能失去登录态。
+网关可以独立登录，无需在服务器上安装 MiniMax Code。CPA 按凭证串行刷新令牌，同一网关里多个请求遇到 401 时可以复用已刷新的凭证。请勿从电脑复制 MCode 的令牌给网关共用，刷新令牌轮换时，另一个客户端可能失去登录态。
 
 ### 5. 验证请求
 
@@ -127,15 +129,16 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 
 本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
 
-**只启用一个插件来管理同一份 MiniMax OAuth 凭证。** 从原版迁移时请停用原版，避免两个插件分别刷新同一份令牌。`cpa-minimax` 与本插件共用 `minimax` Provider，请勿同时启用。
+**以下插件请与本插件择一启用。**
 
-[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 也包含 MiniMax Code。如果只用它接入其他服务，可在它的 `disabled_providers` 中加入 `minimax-code`。若两个插件都要使用 MiniMax，请分别登录，并保留它的 `minimax-code/` 模型前缀以区分渠道。
+- 原版 `cpa-minimax-code` 和 [omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 都注册了 `minimax-code` 登录入口。实测 `omc-free-tier` v0.16.0 设置 `disabled_providers: [minimax-code]` 后仍会注册国内站和国际站入口。
+- `cpa-minimax` 使用相同的 `minimax` 凭证类型。模型前缀无法区分登录入口或凭证类型。
 
 迁移前备份 CPA 配置、动态库和凭证。停用旧插件后即可保留它供回退。如果准备卸载，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。
 
-- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置。已有的 `minimax` 凭证可直接使用。手动签到脚本请改用下方的新管理地址。
+- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置，删除旧的 `region` 配置。已登录的账号沿用凭证里的站点。已有的 `minimax` 凭证可直接使用。手动签到脚本请改用下方的新管理地址。
 - **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按下表更新。
-- **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key，和本 Fork 共用 `minimax` 这个 Provider ID。即使为模型添加前缀，Provider ID 也不会改变。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
+- **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
 
 如果迁移后缺少模型，请检查 `oauth.excluded-models.minimax`。例如，旧的 `minimax-m2*` 规则会隐藏 M2.7 系列。
@@ -148,7 +151,9 @@ curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v
 
 ## 模型
 
-以下是插件向 CPA 声明的 Token 上限。客户端的默认上下文窗口可能更小，实际可用额度以账号和模型权限为准。
+CPA 加载凭证时，插件向 MiniMax Code 查询该账号的聊天模型、输入类型和思考强度，过滤已停用及非文本输出模型。目录按会话缓存，过期后由 CPA 下次查询时更新。上游查询失败时使用下表中的内置列表。
+
+表中列出插件声明的最大 Token 数。客户端的默认窗口可能更小，例如 M4 默认 400K，可选 1M。账号目录可能只包含表中部分模型，也可能出现尚未列入表格的新模型。
 
 | 客户端模型 ID | 原版别名 | 上下文 | 最大输出 |
 | --- | --- | ---: | ---: |
@@ -165,7 +170,7 @@ curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v
 
 ## 额度与签到
 
-在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看个人套餐和积分。套餐与积分独立查询，缺少其中一项时仍会显示另一项。积分按未过期批次汇总，最多读取 100 批，明细不完整时省略合计。
+在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看个人套餐和积分。套餐与积分独立查询，缺少其中一项时仍会显示另一项。会员接口提供套餐到期日、剩余 Token、免费积分和付费积分时，插件会一并展示。免费积分可能来自多种活动。积分明细按未过期批次汇总，最多读取 100 批。明细不完整时仍可显示会员接口返回的余额，省略依赖完整明细的统计。
 
 自动签到默认开启，每天北京时间 10:00 执行。在 CPA 插件设置中修改 `checkin-time` 即可调整时间，例如填 `"08:30"`。使用 24 小时制，时间按北京时间计算，与服务器时区无关。关闭 `auto-checkin` 后仍可手动签到，OAuth 凭据由 CPA 独立续期。
 
@@ -212,6 +217,12 @@ git push origin refs/tags/v0.7.0
 MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵守 [MiniMax 服务条款](https://www.minimax.io/terms) 和所用套餐的规定。请使用本人账号，留意共享账号、转售额度等行为带来的封号风险。
 
 请妥善保管 OAuth 凭证和管理密钥，勿将凭证文件、令牌或含有这些信息的日志提交到公开仓库。
+
+## 参考与致谢
+
+感谢 [ThomasJLasky/cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code) 提供设备码登录、模型转发和签到的基础实现。
+
+国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，以及管理接口的路径设计，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
 
 ## License
 
