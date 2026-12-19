@@ -1,6 +1,6 @@
 # cpa-minimax-code
 
-**CLIProxyAPI 原生插件：把 MiniMax Code 账号的登录态接进 CPA，用原生 Anthropic Messages 协议消耗签到积分池。**
+**CLIProxyAPI 原生插件：把 MiniMax Code 账号的登录态接进 CPA，通过原生 Anthropic Messages 使用套餐额度或积分。**
 
 A native [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin that turns a signed-in **MiniMax Code** account into Anthropic-native models inside CPA — no sidecar proxy, no API key, credits from the daily check-in.
 
@@ -32,7 +32,7 @@ MiniMax Code 账号可以同时拥有套餐额度和签到积分。想把它给 
 - **自动续期**：access token 1 小时过期、refresh token 每次轮换。插件只实现 `auth.refresh`，由宿主按 `NextRefreshAfter` 调度并持久化新凭证。注意宿主只给内置 provider 配了续期提前量，插件必须在 `AuthData.Metadata` 里同时给出 `refresh_interval_seconds`、`expires_at`、`refresh_token`，否则 auto-refresh 循环根本不会调度（详见 `auth.go:buildAuthData`）。
 - **单账号不被冷却摘掉**：`Metadata.disable_cooling=true`。本插件只有一个账号，凭据一旦被判不可用就从轮询池摘掉，请求 15ms 内直接 503 `auth_unavailable`、根本进不到插件，也就没法靠「请求顺带触发就地续期」恢复，只能等宿主的下一次刷新 tick。实测同一场景（把 `expires_at` 写成过去值）：不带该开关 → 503 持续 6 分半、期间零重试；带上 → 几秒内就地续期、请求 200。代价是上游 429/5xx 时这个凭据不会被冷却摘掉，会被持续重试。
 - **额度查询**：CPA 和 Oh My CPA 额度卡片显示个人套餐档位、5 小时和每周剩余额度及重置时间，积分余额独立显示。
-- **每日签到**：后台协程在北京时间 10:00 后自动领取，claim 幂等；也能在控制台页手动点。
+- **每日签到**：后台协程在北京时间 10:00 后自动领取，claim 幂等；也可通过管理接口手动触发。
 - **错误分类**：上游 400/401/402/403/429/529 映射成 Anthropic 的 `error.type`，流式下发 `event: error`；只有 401 例外，走 `host.stream.close` 的错误通道，好让宿主识别成凭据问题、就地续期后重试。
 - **零第三方依赖**：只用标准库 + cgo，`go.mod` 两行。
 
@@ -79,8 +79,8 @@ grep "minimax-code" "$CPA_HOME/cliproxyapi.log" | tail -3
 
 ## 添加账号
 
-管理面板 → **OAuth 登录** → `minimax-code` 卡片 → 登录。
-浏览器确认后凭据自动落盘到 `$CPA_HOME/auth/minimax-code-<name>.json`，**与 MiniMax Code 桌面端的登录态完全独立**。
+管理面板 → **OAuth 登录** → `MiniMax` 卡片 → 登录。内部标识仍为 `minimax-code`。
+浏览器确认后，插件最多用 5 秒查询账号与套餐。新凭证示例为 `minimax-123-alice-m-plan-build.json`。查询不到套餐时省略套餐，查询不到账号时改用随机标识。已有文件在解析和刷新时沿用原名。
 
 ## 模型
 
@@ -142,27 +142,19 @@ curl http://127.0.0.1:8317/v1/messages \
 
 积分进度表示未过期批次的剩余积分占发放量的比例。每次读取最多 100 批，若明细条数与总数不符，则省略积分，避免低估余额。套餐和积分独立查询，任一项失败时仍保留另一项。
 
-内置控制台和状态 JSON 允许匿名访问，只展示首个启用账号的积分，不公开套餐信息。
-
-控制台页：`http://127.0.0.1:8317/v0/resource/plugins/minimax-code/console`
-（积分卡片 + 立即签到 + 模型清单，纯静态，不含凭证）
-
 ```bash
-# 手动签到（资源路由，不需要 management key）
-curl "http://127.0.0.1:8317/v0/resource/plugins/minimax-code/console?action=checkin"
-# {"ok":true,"results":[{"account":"MiniMax Code","status":"already","day":6,"points":400,"expire_at":"2026-11-18 00:00"}]}
+# 手动签到需要管理密钥
+curl -X POST -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" \
+  "http://127.0.0.1:8317/v0/management/checkin"
 
 # 状态 JSON
-curl "http://127.0.0.1:8317/v0/resource/plugins/minimax-code/status"
+curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/status
 ```
 
-> 面板会固定提示一条当前行为：**签到仅发放积分，不会触发重置卡获取**（上游文案位 `signin/config` 全空、
+> 签到状态会提示：**签到仅发放积分，不会触发重置卡获取**（上游文案位 `signin/config` 全空、
 > `reset_card` 接口在本机探测下 404，所以这条是插件侧写死的行为说明，改 `checkin.go:checkinNotice` 一处即可）。
 
 签到积分是**分批发放、各自过期**的（每天 400，连签第 4/7 天 1000，30 天过期），额度页会把最近一批的到期时间单独标出来。
-
-控制台页的**连签进度条**取自 claim 响应自带的 `data.panel.days`（不用另开 `signin/status`，
-那个接口还强制要 `timezone_id`）：绿底=已领（`status=3`），蓝框=今天。
 
 ## 错误处理
 
@@ -232,7 +224,7 @@ anthropic-version: 2023-06-01
 > `empty_stream: upstream stream closed before first payload`（同协议直透 `/v1/messages` 时看不出来）。
 > 逐行发和宿主内置 claude executor 的行为一致，字节流重组后客户端看到的 SSE 不变。
 | `quota_provider` | `quota.describe` / `quota.fetch` |
-| `management_api` | `/status`、`/checkin`、`/console` |
+| `management_api` | `/status`、`/checkin` |
 
 `ABIVersion = 1`、`SchemaVersion = 6`（对应 CLIProxyAPI v8.0.20+）。
 
@@ -273,8 +265,8 @@ cd testharness && CGO_ENABLED=1 go build -o /tmp/plugtest .
 
 ## 已知限制
 
-1. **多账号会撞名**：设备码响应里没有 `uid`，凭证文件名用 label，第二个同 label 的账号会覆盖第一个。
-2. **签到归因用 `user_id=0`**：拿不到 `realUserID`，服务端按 token 认账号；实测可正常 claim，但出现 `not-claimable` 时需补一次 `user/info`。
+1. **文件名是登录时的快照**。账号改名或套餐变化后，额度页会重新查询套餐，文件名保持不变。
+2. **签到使用 `user_id=0`**。服务端按 access token 识别账号，登录时取得的 Matrix ID 仅用于命名。
 3. **`model_prefix` 不生效**：插件 provider 的前缀来自 auth 的 `Prefix` 字段，config 里的 `model_prefix` 不会自动传下去，插件声明的模型 ID 见上表。
 4. **私有端点**：`/mavis/api/v1/llm/v1/messages` 是 Code 客户端的内部路由，上游改版即失效。base-url 和 headers 都可以在 `upstream.go` 一处改掉。
 5. **设备码登录会话在插件内存里**：宿主要求 `auth.login.start` 返回的 `State` ≤128 字符且只含 `[A-Za-z0-9._-]`，所以 `device_code` + PKCE verifier 只能留在插件进程内，`State` 只是一个 32 位短 token。代价是宿主重启或插件热重载会丢弃未完成的登录，面板上重新点一次即可（`auth.login.poll` 会明确报「登录会话已过期或不存在」）。
@@ -299,9 +291,8 @@ cd testharness && CGO_ENABLED=1 go build -o /tmp/plugtest .
                     └─ auth/*.json         └─ 只做 Bearer 转发，不落盘、不上报
 ```
 
-- 凭据由宿主写在 `$CPA_HOME/auth/` 下，权限 `0600`，文件名 `minimax-code-<name>.json`。
-- 插件不写日志文件、不埋点、不请求第三方域名（`upstream.go` 里只有 `account.minimax.*` 和 `agent.minimax.*` 两组域名）。
-- 控制台页是纯静态 HTML，所有数据都从本机 `/v0/resource/plugins/minimax-code/status` 现取，不含凭证。
+- 凭据由宿主写在 `$CPA_HOME/auth/` 下，权限 `0600`，文件名可能包含账号昵称和套餐，请勿公开。
+- 插件不写日志文件、不埋点、不请求第三方域名，登录、模型调用及额度查询使用 MiniMax 官方服务。
 - `testharness/` 会读 `~/.minimax` 的登录态做验证，**它只是本地调试工具，不会被 CPA 加载**。
 
 仓库自带一个推送前自检脚本，上面这些项它会逐条扫一遍：

@@ -35,7 +35,7 @@ type hostAuthGetResponse struct {
 }
 
 type checkinResult struct {
-	Account string      `json:"account"`
+	Account string      `json:"account,omitempty"`
 	Status  string      `json:"status"`
 	Day     int         `json:"day,omitempty"`
 	Points  int         `json:"points,omitempty"`
@@ -227,7 +227,7 @@ func startCheckinScheduler() {
 }
 
 // checkinNotice 是当前上游行为的说明：claim 只发放积分，不会触发重置卡获取。
-// 上游哪天支持一并领取，改这一处就够了（控制台页与 /status 都读它）。
+// 上游哪天支持一并领取，改这一处就够了。
 const checkinNotice = "签到仅发放积分，不会触发重置卡获取"
 
 func checkinState() map[string]any {
@@ -241,7 +241,12 @@ func checkinState() map[string]any {
 		state["last_run_at"] = lastCheckinAt.Format(time.RFC3339)
 	}
 	if lastResults != nil {
-		state["results"] = lastResults
+		// 状态摘要省略账号和错误详情。
+		results := append([]checkinResult(nil), lastResults...)
+		for i := range results {
+			results[i].Account, results[i].Detail = "", ""
+		}
+		state["results"] = results
 	}
 	return state
 }

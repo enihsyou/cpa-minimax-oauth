@@ -189,19 +189,19 @@ type authModelRequest struct {
 // ---------------------------------------------------------------- 执行
 
 type executorRequest struct {
-	AuthID          string            `json:"AuthID"`
-	AuthProvider    string            `json:"AuthProvider"`
-	Model           string            `json:"Model"`
-	Format          string            `json:"Format"`
-	Stream          bool              `json:"Stream"`
-	Alt             string            `json:"Alt"`
+	AuthID          string              `json:"AuthID"`
+	AuthProvider    string              `json:"AuthProvider"`
+	Model           string              `json:"Model"`
+	Format          string              `json:"Format"`
+	Stream          bool                `json:"Stream"`
+	Alt             string              `json:"Alt"`
 	Headers         map[string][]string `json:"Headers,omitempty"`
-	OriginalRequest []byte            `json:"OriginalRequest,omitempty"`
-	SourceFormat    string            `json:"SourceFormat,omitempty"`
-	Payload         []byte            `json:"Payload"`
-	StorageJSON     []byte            `json:"StorageJSON,omitempty"`
-	Metadata        map[string]any    `json:"Metadata,omitempty"`
-	StreamID        string            `json:"stream_id,omitempty"`
+	OriginalRequest []byte              `json:"OriginalRequest,omitempty"`
+	SourceFormat    string              `json:"SourceFormat,omitempty"`
+	Payload         []byte              `json:"Payload"`
+	StorageJSON     []byte              `json:"StorageJSON,omitempty"`
+	Metadata        map[string]any      `json:"Metadata,omitempty"`
+	StreamID        string              `json:"stream_id,omitempty"`
 	// HostCallbackID 标识本次调用的宿主回调上下文，host.log 带上它日志才能挂到请求 id 上。
 	HostCallbackID string `json:"host_callback_id,omitempty"`
 }
@@ -233,18 +233,11 @@ type hostLogRequest struct {
 // ---------------------------------------------------------------- 管理
 
 type managementRegistrationResponse struct {
-	Routes    []managementRoute `json:"routes,omitempty"`
-	Resources []resourceRoute   `json:"resources,omitempty"`
+	Routes []managementRoute `json:"routes,omitempty"`
 }
 
 type managementRoute struct {
 	Method      string `json:"Method"`
-	Path        string `json:"Path"`
-	Menu        string `json:"Menu,omitempty"`
-	Description string `json:"Description,omitempty"`
-}
-
-type resourceRoute struct {
 	Path        string `json:"Path"`
 	Menu        string `json:"Menu,omitempty"`
 	Description string `json:"Description,omitempty"`
