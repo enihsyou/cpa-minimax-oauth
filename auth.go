@@ -35,7 +35,7 @@ func loginIdentity(m membership) (fileName, label string) {
 			parts = append(parts, part)
 		}
 	}
-	label = firstNonEmpty(name, "MiniMax Code") + " (" + id + ")"
+	label = firstNonEmpty(name, "MiniMax") + " (" + id + ")"
 	if plan != "" {
 		label += " · " + plan
 	}
@@ -97,7 +97,7 @@ func refreshIntervalSeconds(st storage) int {
 }
 
 func buildAuthData(st storage) authData {
-	label := firstNonEmpty(st.Label, "MiniMax Code")
+	label := firstNonEmpty(st.Label, "MiniMax")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
 	return authData{
 		Provider:    providerKey,

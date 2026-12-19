@@ -79,7 +79,7 @@ grep "minimax-code" "$CPA_HOME/cliproxyapi.log" | tail -3
 
 ## 添加账号
 
-管理面板 → **OAuth 登录** → `MiniMax` 卡片 → 登录。内部标识仍为 `minimax-code`。
+管理面板 → **OAuth 登录** → `MiniMax` 卡片 → 登录。Provider 和凭证的 `type` 都是 `minimax`，插件 ID 仍为 `minimax-code`。升级前停用占用 `minimax` 的其他插件，将旧凭证的 `type` 从 `minimax-code` 改为 `minimax`，或重新登录。
 浏览器确认后，插件最多用 5 秒查询账号与套餐。新凭证示例为 `minimax-123-alice-m-plan-build.json`。查询不到套餐时省略套餐，查询不到账号时改用随机标识。已有文件在解析和刷新时沿用原名。
 
 ## 模型

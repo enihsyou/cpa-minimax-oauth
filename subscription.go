@@ -150,7 +150,7 @@ func (m membership) planName() string {
 		return ""
 	}
 	name := map[string]string{"mplan": "M Plan", "token_plan": "Token Plan", "agent_plan": "Agent Plan"}[m.Type]
-	return strings.TrimSpace(firstNonEmpty(name, "MiniMax Code") + " " + m.Tier)
+	return strings.TrimSpace(firstNonEmpty(name, "MiniMax") + " " + m.Tier)
 }
 
 func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {

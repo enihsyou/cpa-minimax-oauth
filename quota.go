@@ -63,7 +63,7 @@ type quotaFetchResponse struct {
 func handleQuotaDescribe() (any, error) {
 	return quotaDescribeResponse{
 		SupportedProviders: []string{providerKey},
-		DisplayName:        "MiniMax Code 额度",
+		DisplayName:        "MiniMax 额度",
 		SupportsReset:      false,
 	}, nil
 }

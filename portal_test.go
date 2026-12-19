@@ -20,7 +20,7 @@ func TestOAuthPortal(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := resp.Result
-	if r.Identifier != "minimax-code" || len(r.Entries) != 1 || r.Entries[0].Identifier != r.Identifier || r.Entries[0].Name != "MiniMax" {
+	if r.Identifier != "minimax" || len(r.Entries) != 1 || r.Entries[0].Identifier != r.Identifier || r.Entries[0].Name != "MiniMax" {
 		t.Fatalf("unexpected portal: %s", raw)
 	}
 }

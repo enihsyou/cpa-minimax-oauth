@@ -163,7 +163,7 @@ func main() {
 		_ = json.Unmarshal(raw, &env2)
 		fmt.Println("== quota.describe ==", string(env2.Result))
 		req, _ := json.Marshal(map[string]any{
-			"auth_id": "local", "provider": "minimax-code",
+			"auth_id": "local", "provider": "minimax",
 			"storage_json": buildStorage(),
 		})
 		raw = call("quota.fetch", req)
@@ -179,7 +179,7 @@ func main() {
 
 	if len(os.Args) > 2 && (os.Args[2] == "login" || os.Args[2] == "poll") {
 		if os.Args[2] == "login" {
-			req, _ := json.Marshal(map[string]any{"Provider": "minimax-code", "Metadata": map[string]any{"region": "cn"}})
+			req, _ := json.Marshal(map[string]any{"Provider": "minimax", "Metadata": map[string]any{"region": "cn"}})
 			raw := call("auth.login.start", req)
 			var env2 envelope
 			_ = json.Unmarshal(raw, &env2)
@@ -205,7 +205,7 @@ func main() {
 			fmt.Println("no login state, run login first")
 			os.Exit(1)
 		}
-		req, _ := json.Marshal(map[string]any{"Provider": "minimax-code", "State": string(stateRaw)})
+		req, _ := json.Marshal(map[string]any{"Provider": "minimax", "State": string(stateRaw)})
 		raw := call("auth.login.poll", req)
 		var env2 envelope
 		_ = json.Unmarshal(raw, &env2)
@@ -251,7 +251,7 @@ func main() {
 	storage := buildStorage()
 	refreshReq, _ := json.Marshal(map[string]any{
 		"AuthID":       "local",
-		"AuthProvider": "minimax-code",
+		"AuthProvider": "minimax",
 		"StorageJSON":  storage,
 	})
 	fmt.Println("\n== auth.refresh ==")
@@ -276,7 +276,7 @@ func main() {
 
 	reqBody, _ := json.Marshal(map[string]any{
 		"AuthID":       "local",
-		"AuthProvider": "minimax-code",
+		"AuthProvider": "minimax",
 		"Model":        "MiniMax-M3.1-Flash",
 		"Format":       "anthropic",
 		"Stream":       false,
@@ -331,7 +331,7 @@ func buildStorage() []byte {
 	}
 	for key, rec := range doc.Records {
 		st := map[string]any{
-			"type":          "minimax-code",
+			"type":          "minimax",
 			"access_token":  rec.AccessToken,
 			"refresh_token": rec.RefreshToken,
 			"expires_at":    rec.ExpiresAtMs / 1000,
