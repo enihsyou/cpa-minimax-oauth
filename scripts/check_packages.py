@@ -26,8 +26,10 @@ def check_packages(directory: Path, version: str) -> None:
             package = directory / f"minimax-code_{version}_{target}.zip"
             library = f"minimax-code.{extension}"
             with zipfile.ZipFile(package) as archive:
-                if archive.namelist() != [library]:
-                    raise ValueError(f"{package}: expected only {library}")
+                if sorted(archive.namelist()) != ["LICENSE", library]:
+                    raise ValueError(f"{package}: expected {library} and LICENSE")
+                if archive.read("LICENSE") != (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes():
+                    raise ValueError(f"{package}: LICENSE differs from the repository")
                 binary = archive.extract(library, tmp)
             # Read the Go build metadata without running a foreign binary.
             metadata = subprocess.check_output(["go", "version", "-m", binary], text=True)

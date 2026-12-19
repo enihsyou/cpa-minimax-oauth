@@ -2,8 +2,8 @@
 """核对 GitHub Release 里已发布的 zip，不用把整个包下载下来。
 
 只发两次 Range 请求（取 EOCD + 中央目录），据此判断：
-  1) zip 里是否恰好一个文件，且名字是 minimax-code.<ext>
-  2) 该文件不是空文件
+  1) zip 里是否仅包含 minimax-code.<ext> 和 LICENSE
+  2) 两个文件均非空
   3) 各平台 zip 的扩展名正确
 
 用法：
@@ -97,7 +97,7 @@ def main() -> int:
             failed = True
             continue
         names = [(info.filename, info.file_size) for info in infos]
-        ok = names == [(want, names[0][1])] and names[0][1] > 0
+        ok = sorted(info.filename for info in infos) == ["LICENSE", want] and all(info.file_size > 0 for info in infos)
         if not ok:
             failed = True
         print(f"{'ok  ' if ok else 'FAIL'} {name}  {total / 1048576:.2f} MiB  ->  {names}")

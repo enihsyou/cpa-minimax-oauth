@@ -8,6 +8,7 @@
 import argparse
 import hashlib
 import os
+from pathlib import Path
 import zipfile
 
 
@@ -27,6 +28,7 @@ def main() -> None:
 
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(args.lib, arcname=os.path.basename(args.lib))
+        zf.write(Path(__file__).resolve().parents[1] / "LICENSE", arcname="LICENSE")
 
     digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
     print(f"{name}\nsha256 {digest}")
