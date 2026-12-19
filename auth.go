@@ -15,18 +15,31 @@ import (
 
 const refreshSkew = 5 * time.Minute
 
-var unsafeFileChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+var unsafeFileChars = regexp.MustCompile(`[^\p{L}\p{N}_-]+`)
 
-func sanitizeName(s string) string {
-	s = unsafeFileChars.ReplaceAllString(strings.TrimSpace(s), "-")
-	s = strings.Trim(s, "-")
-	if s == "" {
-		return "account"
+func loginIdentity(m membership) (fileName, label string) {
+	id := m.AccountID
+	if id == "" {
+		// 取不到账号时仍允许登录，独立随机名避免覆盖其他凭证。
+		id = rand.Text()
 	}
-	if len(s) > 64 {
-		s = s[:64]
+	name := strings.Join(strings.Fields(m.AccountName), " ")
+	plan := m.planName()
+	parts := []string{"minimax"}
+	for _, value := range []string{id, name, plan} {
+		part := unsafeFileChars.ReplaceAllString(strings.ToLower(value), "-")
+		if len(part) > 64 {
+			part = strings.ToValidUTF8(part[:64], "")
+		}
+		if part = strings.Trim(part, "-"); part != "" {
+			parts = append(parts, part)
+		}
 	}
-	return s
+	label = firstNonEmpty(name, "MiniMax Code") + " (" + id + ")"
+	if plan != "" {
+		label += " · " + plan
+	}
+	return strings.Join(parts, "-") + ".json", label
 }
 
 // decodeStorage 解析凭证。宿主在 auth.parse / auth.refresh / executor 里
@@ -84,13 +97,10 @@ func refreshIntervalSeconds(st storage) int {
 }
 
 func buildAuthData(st storage) authData {
-	id := sanitizeName(firstNonEmpty(st.UID, st.Label, "account"))
 	label := firstNonEmpty(st.Label, "MiniMax Code")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
 	return authData{
 		Provider:    providerKey,
-		ID:          id,
-		FileName:    fmt.Sprintf("%s-%s.json", providerKey, id),
 		Label:       label,
 		StorageJSON: encodeStorage(st),
 		// 宿主判断「有没有续期凭据」「什么时候过期」「多久检查一次」看的都是
@@ -143,7 +153,9 @@ func handleAuthParse(request []byte) (any, error) {
 	if errDecode != nil {
 		return authParseResponse{Handled: false}, nil
 	}
-	return authParseResponse{Handled: true, Auth: buildAuthData(st)}, nil
+	auth := buildAuthData(st)
+	auth.ID, auth.FileName = req.FileName, req.FileName
+	return authParseResponse{Handled: true, Auth: auth}, nil
 }
 
 // ---------------------------------------------------------------- auth.login.start
@@ -283,9 +295,15 @@ func handleAuthLoginPoll(ctx context.Context, request []byte) (any, error) {
 		RefreshToken: tok.RefreshToken,
 		ExpiresAt:    expiresAt.Unix(),
 		Region:       session.Region,
-		Label:        "MiniMax Code",
 	}
-	return authLoginPollResponse{Status: "success", Auth: buildAuthData(st)}, nil
+	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	m, _ := fetchMembership(lookup, st)
+	fileName, label := loginIdentity(m)
+	st.Label = label
+	auth := buildAuthData(st)
+	auth.ID, auth.FileName = fileName, fileName
+	return authLoginPollResponse{Status: "success", Auth: auth}, nil
 }
 
 // ---------------------------------------------------------------- auth.refresh
@@ -322,6 +340,8 @@ func handleAuthRefresh(ctx context.Context, request []byte) (any, error) {
 		st.RefreshToken = tok.RefreshToken
 	}
 	st.ExpiresAt = expiresAt.Unix()
+	// 刷新时 CPA 会沿用原文件名，避免账号改名或换套餐导致凭证搬家。
 	auth := buildAuthData(st)
+	auth.ID = req.AuthID
 	return authRefreshResponse{Auth: auth, NextRefreshAfter: auth.NextRefreshAfter}, nil
 }

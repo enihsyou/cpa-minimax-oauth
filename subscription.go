@@ -75,30 +75,46 @@ func matrixQuota(ctx context.Context, st storage, path, body string, out any) er
 }
 
 type membership struct {
-	Subscribed bool   `json:"has_token_plan"`
-	Group      string `json:"op_group_id"`
-	Type       string `json:"subscription_type"`
-	Tier       string `json:"token_plan_tier"`
-	Combo      string `json:"token_plan_combo_id"`
+	AccountID   string `json:"-"`
+	AccountName string `json:"-"`
+	Subscribed  bool   `json:"has_token_plan"`
+	Group       string `json:"op_group_id"`
+	Type        string `json:"subscription_type"`
+	Tier        string `json:"token_plan_tier"`
+	Combo       string `json:"token_plan_combo_id"`
 }
 
 func fetchMembership(ctx context.Context, st storage) (membership, error) {
 	// OAuth storage UID is not the Matrix realUserID.
 	st.UID = ""
+	type profile struct {
+		ID             string `json:"realUserID"`
+		LegacyID       string `json:"real_user_id"`
+		Nickname       string `json:"subUserName"`
+		LegacyNickname string `json:"sub_user_name"`
+		Name           string `json:"name"`
+		UserName       string `json:"userName"`
+		LegacyName     string `json:"user_name"`
+	}
 	var user struct {
-		Info struct {
-			ID string `json:"realUserID"`
-		} `json:"userInfo"`
-		Legacy struct {
-			ID string `json:"real_user_id"`
-		} `json:"user_info"`
+		Info   profile `json:"userInfo"`
+		Legacy profile `json:"user_info"`
 	}
 	if err := matrixQuota(ctx, st, "/v1/api/user/info", "", &user); err != nil {
 		return membership{}, err
 	}
-	st.UID = firstNonEmpty(user.Info.ID, user.Legacy.ID)
+	info := user.Info
+	if info.ID == "" && info.LegacyID == "" {
+		info = user.Legacy
+	}
+	st.UID = strings.TrimSpace(firstNonEmpty(info.ID, info.LegacyID))
 	if st.UID == "" {
 		return membership{}, errors.New("missing quota identity")
+	}
+	// 登录命名只需要账号，后续套餐查询失败也保留已获取的身份。
+	m := membership{
+		AccountID:   st.UID,
+		AccountName: firstNonEmpty(info.Nickname, info.LegacyNickname, info.Name, info.UserName, info.LegacyName),
 	}
 	var extra struct {
 		Workspaces []struct {
@@ -108,17 +124,16 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 		} `json:"workspaces"`
 	}
 	if err := matrixQuota(ctx, st, "/matrix/api/v1/user/get_user_extra_info", "{}", &extra); err != nil {
-		return membership{}, err
+		return m, err
 	}
 	for _, w := range extra.Workspaces {
 		if w.Kind == nil || *w.Kind != 0 || len(w.ID) == 0 {
 			continue
 		}
-		var m membership
 		body, _ := json.Marshal(map[string]json.RawMessage{"workspace_id": w.ID})
 		err := matrixQuota(ctx, st, "/matrix/api/v1/commerce/get_membership_info", string(body), &m)
 		if err != nil && !w.Subscribed {
-			return membership{}, err
+			return m, err
 		}
 		m.Subscribed = m.Subscribed || w.Subscribed
 		m.Group = firstNonEmpty(w.Group, m.Group)
@@ -127,7 +142,15 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 		m.Combo = firstNonEmpty(m.Combo, w.Combo)
 		return m, nil
 	}
-	return membership{}, errors.New("missing personal workspace")
+	return m, errors.New("missing personal workspace")
+}
+
+func (m membership) planName() string {
+	if !m.Subscribed {
+		return ""
+	}
+	name := map[string]string{"mplan": "M Plan", "token_plan": "Token Plan", "agent_plan": "Agent Plan"}[m.Type]
+	return strings.TrimSpace(firstNonEmpty(name, "MiniMax Code") + " " + m.Tier)
 }
 
 func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
@@ -136,9 +159,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	if err != nil || !m.Subscribed {
 		return out, err
 	}
-	name := map[string]string{"mplan": "M Plan", "token_plan": "Token Plan", "agent_plan": "Agent Plan"}[m.Type]
-	name = firstNonEmpty(name, "MiniMax Code")
-	out.Subscription = &quotaSubscription{Plan: strings.TrimSpace(name + " " + m.Tier), TierName: m.Tier, TierID: m.Combo}
+	out.Subscription = &quotaSubscription{Plan: m.planName(), TierName: m.Tier, TierID: m.Combo}
 	if m.Group == "" {
 		return out, errors.New("missing subscription group")
 	}
