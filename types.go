@@ -2,7 +2,7 @@ package main
 
 import "time"
 
-// providerKey 同时是凭证文件里 type 字段的取值，必须与文件名前缀一致。
+// providerKey 用于路由和凭证 type，独立于登录入口名称和文件名。
 const providerKey = "minimax-code"
 
 // RPC 方法名（与宿主 sdk/pluginabi 保持一致）。

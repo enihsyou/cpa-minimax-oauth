@@ -21,7 +21,11 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		return okEnvelope(modelResponse{Provider: providerKey, Models: pluginModels()})
 
 	case methodAuthIdentifier:
-		return okEnvelope(identifierResponse{Identifier: providerKey})
+		// CPA schema 10+ reads the portal name. Older hosts use identifier.
+		return okEnvelope(map[string]any{
+			"identifier": providerKey,
+			"entries":    []map[string]string{{"identifier": providerKey, "name": "MiniMax"}},
+		})
 	case methodAuthParse:
 		result, errParse := handleAuthParse(request)
 		if errParse != nil {
@@ -108,7 +112,7 @@ func pluginRegistration() registration {
 			Name:             "minimax-code",
 			Version:          pluginVersion,
 			Author:           "local",
-			GitHubRepository: "https://github.com/router-for-me/CLIProxyAPI",
+			GitHubRepository: "https://github.com/ThomasJLasky/cpa-minimax-code",
 			Logo:             "",
 			ConfigFields: []configField{
 				{Name: "region", Type: "enum", EnumValues: []string{"cn", "global"}, Description: "MiniMax Code 站点：cn（agent.minimax.cn）或 global（agent.minimax.io）。"},
