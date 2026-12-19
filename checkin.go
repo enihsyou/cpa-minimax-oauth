@@ -237,7 +237,7 @@ func nextCheckinDelay(clock time.Time) time.Duration {
 	return checkinDelay(time.Now(), clock, lastCheckinDate)
 }
 
-func configureCheckin(request []byte) error {
+func configurePlugin(request []byte) error {
 	var req struct {
 		ConfigYAML []byte `json:"config_yaml"`
 	}
@@ -247,16 +247,21 @@ func configureCheckin(request []byte) error {
 		}
 	}
 	cfg := struct {
-		AutoCheckin bool   `yaml:"auto-checkin"`
-		CheckinTime string `yaml:"checkin-time"`
+		MaxConcurrency int    `yaml:"max-concurrency"`
+		AutoCheckin    bool   `yaml:"auto-checkin"`
+		CheckinTime    string `yaml:"checkin-time"`
 	}{AutoCheckin: true, CheckinTime: defaultCheckinTime}
 	if err := yaml.Unmarshal(req.ConfigYAML, &cfg); err != nil {
-		return fmt.Errorf("invalid auto-checkin configuration: %w", err)
+		return fmt.Errorf("invalid plugin configuration: %w", err)
 	}
 	clock, err := time.Parse("15:04", cfg.CheckinTime)
 	if err != nil || len(cfg.CheckinTime) != 5 {
 		return fmt.Errorf("invalid checkin-time %q: expected HH:MM (00:00–23:59)", cfg.CheckinTime)
 	}
+	if cfg.MaxConcurrency < 0 {
+		return fmt.Errorf("max-concurrency must be non-negative")
+	}
+	inference.setLimit(cfg.MaxConcurrency)
 	setCheckinScheduler(cfg.AutoCheckin, clock)
 	return nil
 }

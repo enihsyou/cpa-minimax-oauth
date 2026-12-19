@@ -34,6 +34,10 @@ func handleExecutorExecute(ctx context.Context, request []byte) (any, error) {
 	callCtx, cancel := context.WithTimeout(ctx, requestTimeout())
 	defer cancel()
 
+	if err := inference.acquire(callCtx, req.AuthID); err != nil {
+		return nil, err
+	}
+	defer inference.release(req.AuthID)
 	upstream := upstreamForPayload(req.Payload, req.Model)
 	httpReq, errReq := newMessagesRequest(callCtx, st.Region, st.AccessToken, rewriteModel(req.Payload, req.Model))
 	if errReq != nil {
@@ -90,7 +94,7 @@ func handleExecutorExecuteStream(ctx context.Context, request []byte) (any, erro
 	region := st.Region
 	token := st.AccessToken
 
-	go streamUpstream(streamID, callbackID, region, token, payload, req.Model, upstream)
+	go streamUpstream(req.AuthID, streamID, callbackID, region, token, payload, req.Model, upstream)
 
 	return struct {
 		Headers map[string][]string `json:"headers,omitempty"`
@@ -103,7 +107,7 @@ func handleExecutorExecuteStream(ctx context.Context, request []byte) (any, erro
 // 且通道关闭时会把它报成 "empty_stream: upstream stream closed before first payload"
 // （sdk/cliproxy/auth/conductor_stream.go:437），真实原因（emit 失败 / 上游不可达）
 // 就丢了，日志里只留下一条无法定位的 empty_stream。
-func streamUpstream(streamID, callbackID, region, token string, payload []byte, clientModel, upstream string) {
+func streamUpstream(authID, streamID, callbackID, region, token string, payload []byte, clientModel, upstream string) {
 	ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
 	defer cancel()
 
@@ -122,6 +126,11 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 		_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: streamID, Error: message})
 	}
 
+	if err := inference.acquire(ctx, authID); err != nil {
+		fail(err.Error())
+		return
+	}
+	defer inference.release(authID)
 	httpReq, errReq := newMessagesRequest(ctx, region, token, payload)
 	if errReq != nil {
 		fail("build request: " + errReq.Error())
