@@ -47,7 +47,7 @@ func handleExecutorExecute(ctx context.Context, request []byte) (any, error) {
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if resp.StatusCode >= 400 {
-		hostLog(req.HostCallbackID, "warn", "minimax-code: upstream messages rejected", map[string]any{
+		hostLog(req.HostCallbackID, "warn", "cpa-minimax-oauth: upstream messages rejected", map[string]any{
 			"status": resp.StatusCode,
 			"model":  req.Model,
 			"body":   truncate(string(body), 500),
@@ -55,7 +55,7 @@ func handleExecutorExecute(ctx context.Context, request []byte) (any, error) {
 		return nil, upstreamError(resp.StatusCode, string(body))
 	}
 	if got := echoedModel(body); got != "" && got != upstream {
-		hostLog(req.HostCallbackID, "error", "minimax-code: upstream switched model", map[string]any{
+		hostLog(req.HostCallbackID, "error", "cpa-minimax-oauth: upstream switched model", map[string]any{
 			"requested": upstream,
 			"actual":    got,
 			"model":     req.Model,
@@ -108,13 +108,13 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 	defer cancel()
 
 	fail := func(message string) {
-		hostLog(callbackID, "error", "minimax-code: stream failed", map[string]any{
+		hostLog(callbackID, "error", "cpa-minimax-oauth: stream failed", map[string]any{
 			"stream_id": streamID,
 			"model":     clientModel,
 			"reason":    message,
 		})
 		if _, errEmit := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: streamID, Error: message}); errEmit != nil {
-			hostLog(callbackID, "warn", "minimax-code: host.stream.emit failed", map[string]any{
+			hostLog(callbackID, "warn", "cpa-minimax-oauth: host.stream.emit failed", map[string]any{
 				"stream_id": streamID,
 				"error":     errEmit.Error(),
 			})
@@ -136,7 +136,7 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		hostLog(callbackID, "warn", "minimax-code: upstream messages rejected", map[string]any{
+		hostLog(callbackID, "warn", "cpa-minimax-oauth: upstream messages rejected", map[string]any{
 			"stream_id": streamID,
 			"status":    resp.StatusCode,
 			"model":     clientModel,
@@ -151,7 +151,7 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 		}
 		frame := upstreamErrorFrame(resp.StatusCode, string(body))
 		if _, errEmit := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: streamID, Payload: frame}); errEmit != nil {
-			hostLog(callbackID, "warn", "minimax-code: host.stream.emit failed", map[string]any{
+			hostLog(callbackID, "warn", "cpa-minimax-oauth: host.stream.emit failed", map[string]any{
 				"stream_id": streamID,
 				"error":     errEmit.Error(),
 			})
@@ -176,7 +176,7 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 				if got := echoedModel(line); got != "" {
 					echoChecked = true
 					if got != upstream {
-						hostLog(callbackID, "error", "minimax-code: upstream switched model", map[string]any{
+						hostLog(callbackID, "error", "cpa-minimax-oauth: upstream switched model", map[string]any{
 							"requested": upstream,
 							"actual":    got,
 							"model":     clientModel,
@@ -191,7 +191,7 @@ func streamUpstream(streamID, callbackID, region, token string, payload []byte, 
 			chunk := restoreModelChunk(line, clientModel)
 			if _, errEmit := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: streamID, Payload: chunk}); errEmit != nil {
 				// 宿主侧已关闭（客户端断开或 bridge 报错），日志记一下再停。
-				hostLog(callbackID, "warn", "minimax-code: host.stream.emit rejected chunk", map[string]any{
+				hostLog(callbackID, "warn", "cpa-minimax-oauth: host.stream.emit rejected chunk", map[string]any{
 					"stream_id": streamID,
 					"error":     errEmit.Error(),
 					"bytes":     len(line),

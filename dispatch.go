@@ -116,7 +116,7 @@ func pluginRegistration() registration {
 	return registration{
 		SchemaVersion: schemaVersion,
 		Metadata: metadata{
-			Name:             "minimax-code",
+			Name:             "cpa-minimax-oauth",
 			Version:          pluginVersion,
 			Author:           "enihsyou",
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",

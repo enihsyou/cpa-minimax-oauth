@@ -325,7 +325,7 @@ func handleAuthRefresh(ctx context.Context, request []byte) (any, error) {
 		// 宿主对刷新失败的日志只在 debug 级别，出问题时什么都看不到；而刷新失败的
 		// 分类结果决定凭据是「5 分钟后自己再来」还是「被永久摘出轮询池」，
 		// 必须留痕，否则下次掉线又是从零开始猜。
-		hostLog("", "error", "minimax-code: auth.refresh failed", map[string]any{
+		hostLog("", "error", "cpa-minimax-oauth: auth.refresh failed", map[string]any{
 			"error": errRefresh.Error(),
 		})
 		return nil, errRefresh

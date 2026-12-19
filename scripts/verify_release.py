@@ -2,7 +2,7 @@
 """核对 GitHub Release 里已发布的 zip，不用把整个包下载下来。
 
 只发两次 Range 请求（取 EOCD + 中央目录），据此判断：
-  1) zip 里是否仅包含 minimax-code.<ext> 和 LICENSE
+  1) zip 里是否仅包含 cpa-minimax-oauth.<ext> 和 LICENSE
   2) 两个文件均非空
   3) 各平台 zip 的扩展名正确
 
@@ -12,7 +12,7 @@
 对 darwin_arm64 / linux 这类本机可执行的产物，可以再用测试桩加载验证：
     curl -sSL -o m.zip <release 下载地址>
     python3 -c "import zipfile;zipfile.ZipFile('m.zip').extractall('out')"
-    go build -o /tmp/plugtest ./testharness && /tmp/plugtest out/minimax-code.so register
+    go build -o /tmp/plugtest ./testharness && /tmp/plugtest out/cpa-minimax-oauth.so register
 """
 import json
 import struct
@@ -89,7 +89,7 @@ def main() -> int:
     failed = False
     for name in zips:
         ext = "dylib" if "darwin" in name else "dll" if "windows" in name else "so"
-        want = f"minimax-code.{ext}"
+        want = f"cpa-minimax-oauth.{ext}"
         try:
             total, infos = inspect_zip(assets[name])
         except Exception as exc:  # noqa: BLE001

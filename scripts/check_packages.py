@@ -15,7 +15,7 @@ def check_packages(directory: Path, version: str) -> None:
         "linux_arm64": "so",
         "windows_amd64": "dll",
     }
-    expected = {f"minimax-code_{version}_{key}.zip" for key in platforms}
+    expected = {f"cpa-minimax-oauth_{version}_{key}.zip" for key in platforms}
     actual = {path.name for path in directory.glob("*.zip")}
     if actual != expected:
         raise ValueError(f"Missing or unexpected packages: {sorted(expected ^ actual)}")
@@ -23,8 +23,8 @@ def check_packages(directory: Path, version: str) -> None:
     checksums = []
     with tempfile.TemporaryDirectory() as tmp:
         for target, extension in platforms.items():
-            package = directory / f"minimax-code_{version}_{target}.zip"
-            library = f"minimax-code.{extension}"
+            package = directory / f"cpa-minimax-oauth_{version}_{target}.zip"
+            library = f"cpa-minimax-oauth.{extension}"
             with zipfile.ZipFile(package) as archive:
                 if sorted(archive.namelist()) != ["LICENSE", library]:
                     raise ValueError(f"{package}: expected {library} and LICENSE")

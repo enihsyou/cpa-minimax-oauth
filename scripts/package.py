@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("--goos", required=True)
     parser.add_argument("--goarch", required=True)
     parser.add_argument("--lib", required=True)
-    parser.add_argument("--id", default="minimax-code")
+    parser.add_argument("--id", default="cpa-minimax-oauth")
     parser.add_argument("--outdir", default="dist")
     args = parser.parse_args()
 

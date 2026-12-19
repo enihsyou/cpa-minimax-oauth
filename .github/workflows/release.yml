@@ -67,8 +67,8 @@ jobs:
         if: runner.os != 'Windows' && !(runner.os == 'macOS' && matrix.arch == 'amd64')
         shell: bash
         run: |
-          lib=./dist/minimax-code.so
-          if [[ "$RUNNER_OS" == macOS ]]; then lib=./dist/minimax-code.dylib; fi
+          lib=./dist/cpa-minimax-oauth.so
+          if [[ "$RUNNER_OS" == macOS ]]; then lib=./dist/cpa-minimax-oauth.dylib; fi
           go run ./testharness "$lib" register | grep -F "\"Version\": \"$VERSION\""
       - uses: actions/upload-artifact@v7
         with:

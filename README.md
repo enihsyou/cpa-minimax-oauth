@@ -37,7 +37,7 @@ plugins:
     - "https://raw.githubusercontent.com/enihsyou/cpa-minimax-code/main/registry.json"
 ```
 
-刷新商店，搜索 **MiniMax OAuth**，确认仓库是 `enihsyou/cpa-minimax-code` 再安装。原版与本 Fork 使用相同的插件 ID，避免同时订阅两份同名插件。安装完成后，直接跳到[登录 MiniMax](#4-登录-minimax)。
+刷新商店，搜索 **MiniMax OAuth**，确认仓库是 `enihsyou/cpa-minimax-code` 再安装。本 Fork 的插件 ID 是 `cpa-minimax-oauth`，原版为 `minimax-code`。安装完成后，直接跳到[登录 MiniMax](#4-登录-minimax)。
 
 ### 从 Release 手动安装
 
@@ -47,7 +47,7 @@ plugins:
 
 ```bash
 VERSION=0.7.0
-ZIP="minimax-code_${VERSION}_linux_amd64.zip"
+ZIP="cpa-minimax-oauth_${VERSION}_linux_amd64.zip"
 grep -F "  $ZIP" checksums.txt | sha256sum --check - && unzip "$ZIP" -d dist
 ```
 
@@ -63,7 +63,7 @@ grep -F "  $ZIP" checksums.txt | sha256sum --check - && unzip "$ZIP" -d dist
 bash scripts/build.sh
 ```
 
-构建脚本默认使用本机平台。Linux 产物是 `dist/minimax-code.so`，macOS 是 `dist/minimax-code.dylib`，Windows 是 `dist/minimax-code.dll`。跨平台编译还需要为 cgo 指定目标平台的 C 工具链。
+构建脚本默认使用本机平台。Linux 产物是 `dist/cpa-minimax-oauth.so`，macOS 是 `dist/cpa-minimax-oauth.dylib`，Windows 是 `dist/cpa-minimax-oauth.dll`。跨平台编译还需要为 cgo 指定目标平台的 C 工具链。
 
 ### 2. 放入 CPA 插件目录
 
@@ -72,7 +72,7 @@ bash scripts/build.sh
 ```bash
 PLUGIN_DIR=/opt/cliproxyapi/plugins
 mkdir -p "$PLUGIN_DIR"
-install -m 755 dist/minimax-code.so "$PLUGIN_DIR/minimax-code.so"
+install -m 755 dist/cpa-minimax-oauth.so "$PLUGIN_DIR/cpa-minimax-oauth.so"
 ```
 
 如果使用 Docker，把动态库放到宿主机挂载的插件目录里。例如 Compose 已配置 `./plugins:/CLIProxyAPI/plugins`，就把文件放在宿主机的 `./plugins/`，下一步的 `dir` 填容器内路径 `/CLIProxyAPI/plugins`。
@@ -86,14 +86,14 @@ plugins:
   enabled: true
   dir: /opt/cliproxyapi/plugins
   configs:
-    minimax-code:
+    cpa-minimax-oauth:
       enabled: true
       region: cn
       auto-checkin: true
       checkin-time: "10:00"
 ```
 
-重启 CPA，确认插件列表里出现已启用的 `minimax-code`。如果没有出现，先检查 `dir` 指向的目录、动态库架构和 CPA 启动日志。
+重启 CPA，确认插件列表里出现已启用的 `cpa-minimax-oauth`。如果没有出现，先检查 `dir` 指向的目录、动态库架构和 CPA 启动日志。
 
 ### 4. 登录 MiniMax
 
@@ -125,10 +125,11 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 
 ## 从已有渠道迁移
 
-**插件 ID 仍是 `minimax-code`，Provider 和 OAuth 凭证的 `type` 已改为 `minimax`。** 这两个名字分别用于加载插件和选择凭证。
+本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
 
-迁移前备份 CPA 配置、原动态库和凭证，备份放在插件和凭证扫描目录之外。先停用旧插件，再替换动态库。CPA 也会扫描平台子目录，例如 `plugins/linux/amd64/`。如果原版装在这里，请在原位置替换，避免插件目录里同时留下两个版本。
+迁移前备份 CPA 配置、动态库和凭证。停用旧插件，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。两个插件虽然可以分别安装，但同时启用可能导致模型或管理路由冲突。
 
+- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置。已有的 `minimax` 凭证可直接使用。
 - **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按下表更新。
 - **在 OAuth 页面添加过 MiniMax API Key**。像 `cpa-minimax` 这样的插件借用 CPA 的 OAuth 入口录入订阅 API Key，实际请求仍使用这把密钥。先停用占用 `minimax` 的旧插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。

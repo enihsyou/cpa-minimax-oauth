@@ -8,7 +8,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-PLUGIN_ID="minimax-code"
+PLUGIN_ID="cpa-minimax-oauth"
 VERSION="${VERSION:-0.0.0-dev}"
 GOOS="${GOOS:-$(go env GOOS)}"
 GOARCH="${GOARCH:-$(go env GOARCH)}"
