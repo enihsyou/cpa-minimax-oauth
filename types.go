@@ -58,6 +58,7 @@ type metadata struct {
 type configField struct {
 	Name        string   `json:"Name"`
 	Type        string   `json:"Type"`
+	Default     any      `json:"Default,omitempty"`
 	EnumValues  []string `json:"EnumValues,omitempty"`
 	Description string   `json:"Description"`
 }

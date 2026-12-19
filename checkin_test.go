@@ -1,6 +1,31 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestAutoCheckinConfig(t *testing.T) {
+	defer stopCheckinScheduler()
+	for _, tc := range []struct {
+		method, config string
+		want           bool
+	}{
+		{methodPluginRegister, "region: cn", true},
+		{methodPluginReconfigure, "auto-checkin: false", false},
+		{methodPluginReconfigure, "auto-checkin: true", true},
+		{methodPluginRegister, "auto-checkin: false", false},
+		{methodPluginReconfigure, "", true},
+	} {
+		req, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(tc.config)})
+		if _, err := handleMethod(tc.method, req); err != nil {
+			t.Fatal(err)
+		}
+		if got := checkinState()["auto_checkin"]; got != tc.want {
+			t.Fatalf("%s %q: got %v, want %v", tc.method, tc.config, got, tc.want)
+		}
+	}
+}
 
 func TestCheckinLifecycle(t *testing.T) {
 	defer stopCheckinScheduler()

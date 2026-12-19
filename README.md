@@ -34,7 +34,6 @@ MiniMax Code 账号可以同时拥有套餐额度和签到积分。想把它给 
 - **额度查询**：CPA 和 Oh My CPA 额度卡片显示个人套餐档位、5 小时和每周剩余额度及重置时间，积分余额独立显示。
 - **每日签到**：后台协程在北京时间 10:00 后自动领取，claim 幂等；也可通过管理接口手动触发。
 - **错误分类**：上游 400/401/402/403/429/529 映射成 Anthropic 的 `error.type`，流式下发 `event: error`；只有 401 例外，走 `host.stream.close` 的错误通道，好让宿主识别成凭据问题、就地续期后重试。
-- **零第三方依赖**：只用标准库 + cgo，`go.mod` 两行。
 
 ## 安装
 
@@ -68,6 +67,7 @@ plugins:
       enabled: true
       priority: 55        # 低于已有插件，不抢同名模型
       region: cn          # cn | global
+      auto-checkin: true  # 默认开启，设为 false 仅关闭自动签到
 ```
 
 ```bash
@@ -137,6 +137,8 @@ curl http://127.0.0.1:8317/v1/messages \
 > ⚠️ 这几个模型会先输出 thinking，`max_tokens` 给小了正文会是空的（`stop_reason=max_tokens`）。建议 ≥ 256。
 
 ## 额度与签到
+
+在 CPA 插件设置中切换 `auto-checkin`，保存后生效。默认开启，每天北京时间 10:00 后首次检查时签到，检查间隔为 20 分钟。关闭后仍可手动签到，OAuth 自动续期照常运行。控制台和状态接口的 `checkin.auto_checkin` 会显示当前状态。
 
 在 CPA 或 Oh My CPA 刷新账号额度时，插件通过 OAuth 查询个人工作区的 M Plan 或 Token Plan 档位。共享文本额度取自 `general`，`5h` 和 `weekly` 两个窗口的重置时间由服务端的剩余毫秒数换算。缺失的窗口会省略。
 

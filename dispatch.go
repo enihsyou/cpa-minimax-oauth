@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 )
 
-const pluginVersion = "0.6.1+local.oauth.4"
+const pluginVersion = "0.6.1+local.oauth.5"
 
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
 
 	switch method {
 	case methodPluginRegister, methodPluginReconfigure:
-		startCheckinScheduler()
+		if err := configureCheckin(request); err != nil {
+			return nil, err
+		}
 		return okEnvelope(pluginRegistration())
 
 	case "plugin.quiesce", "plugin.shutdown":
@@ -119,6 +121,7 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/ThomasJLasky/cpa-minimax-code",
 			Logo:             "",
 			ConfigFields: []configField{
+				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天北京时间 10:00 后自动签到，关闭后仍可手动签到。"},
 				{Name: "region", Type: "enum", EnumValues: []string{"cn", "global"}, Description: "MiniMax Code 站点：cn（agent.minimax.cn）或 global（agent.minimax.io）。"},
 			},
 		},

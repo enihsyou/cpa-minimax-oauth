@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -203,6 +205,29 @@ func beijingDate() string {
 	return time.Now().In(loc).Format("2006-01-02")
 }
 
+func configureCheckin(request []byte) error {
+	var req struct {
+		ConfigYAML []byte `json:"config_yaml"`
+	}
+	if len(request) > 0 {
+		if err := json.Unmarshal(request, &req); err != nil {
+			return err
+		}
+	}
+	cfg := struct {
+		AutoCheckin bool `yaml:"auto-checkin"`
+	}{AutoCheckin: true}
+	if err := yaml.Unmarshal(req.ConfigYAML, &cfg); err != nil {
+		return fmt.Errorf("invalid auto-checkin configuration: %w", err)
+	}
+	if cfg.AutoCheckin {
+		startCheckinScheduler()
+	} else {
+		stopCheckinScheduler()
+	}
+	return nil
+}
+
 // startCheckinScheduler 每天在北京时间 10:00 之后跑一次；claim 幂等，
 // 所以即使进程重启重复执行也只会得到 already。
 func startCheckinScheduler() {
@@ -253,11 +278,16 @@ func stopCheckinScheduler() {
 const checkinNotice = "签到仅发放积分，不会触发重置卡获取"
 
 func checkinState() map[string]any {
+	schedulerMu.Lock()
+	enabled := schedulerCancel != nil
+	schedulerMu.Unlock()
+
 	checkinMu.Lock()
 	defer checkinMu.Unlock()
 	state := map[string]any{
-		"last_date": lastCheckinDate,
-		"notice":    checkinNotice,
+		"auto_checkin": enabled,
+		"last_date":    lastCheckinDate,
+		"notice":       checkinNotice,
 	}
 	if !lastCheckinAt.IsZero() {
 		state["last_run_at"] = lastCheckinAt.Format(time.RFC3339)
