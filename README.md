@@ -118,7 +118,26 @@ curl -fsS "$CPA_URL/v1/messages" \
 
 收到消息后，检查 CPA 里对应 OAuth 凭证的成功请求数是否增加。如果同一模型有多个渠道，也可以在 MiniMax 官网核对来源。用量明细通常延迟几分钟，导出的 CSV 用 `-` 表示网页上的「订阅 API 调用」，「MiniMax Code」则保留原名。
 
-接入 MCode 时，添加自定义 Provider，协议选 **Anthropic Messages**，填入 CPA 的基础地址和客户端密钥，再添加下表中的模型 ID。Claude Code 可沿用上面的环境变量：
+## 让 MiniMax Code 通过 CPA 调用模型
+
+将 [MCode 配置示例](examples/mcode-config.yaml) 合并到 `~/.minimax/config.yaml`。已有 `custom_provider` 时，只把示例中的 `cpa` 加到它下面，保留其他提供商。使用 `--profile` 时，配置文件位于 `~/.minimax-<名称>/config.yaml`。
+
+1. 把 `custom_provider.cpa.options.baseURL` 换成客户端能访问的 CPA 根地址，例如 `http://127.0.0.1:8317`。MCode 会自行拼接 `/v1/messages`。
+2. 把 `apiKey` 占位符换成 **CPA 客户端密钥**。配置文件里会保存明文密钥，请勿将填好的文件提交到仓库。
+3. 示例将 `defaultModel` 设为 `custom_provider:cpa/MiniMax-M3.1-Flash`。想保留原来的默认模型，可以略过这一行，启动时用 `-m` 指定本次会话的模型。
+
+```bash
+mcode provider list
+mcode -m custom_provider:cpa/MiniMax-M3.1-Flash
+```
+
+在模型列表中选 **CPA** 下的模型。MCode 自带的 MiniMax 提供商仍可用，选中它的同名模型会直接请求 MiniMax。发一条消息后，在 CPA 中核对用量。
+
+通过 T3 Code 的 ACP 使用时，修改配置后重新启动 MCode 会话。`limit.context` 设置默认窗口，`contextWindowOptions` 提供可选窗口。示例为 M4 和 DeepSeek Flash 配置了 400K 和 1M，为 M3 系列配置了 512K 和 1M。选择 1M 可能消耗更多额度。M3 支持开关思考，其他三个模型通过 `thinking.effortOptions` 选择强度。示例沿用 MCode 对 M3 系列的单次输出设置（128,000 Token），下表列出插件支持的上限。
+
+## 接入 Claude Code
+
+Claude Code 可沿用验证请求时的环境变量。
 
 ```bash
 ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
@@ -141,7 +160,7 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 - **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
 
-如果迁移后缺少模型，请检查 `oauth.excluded-models.minimax`。例如，旧的 `minimax-m2*` 规则会隐藏 M2.7 系列。
+如果迁移后缺少模型，请对照 MiniMax Code 的账号目录，并检查 CPA 的 `oauth.excluded-models.minimax` 是否排除了目标模型。
 
 重新启用插件后，用下面的命令检查实际加载的版本。返回的 `version` 应与构建脚本打印的版本一致，`checkin.auto_checkin` 应与配置一致。
 
@@ -150,6 +169,8 @@ curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v
 ```
 
 ## 模型
+
+**MiniMax Code 和订阅 API 的可用模型有差异。** 国内站实测的 MiniMax Code 目录提供 M4、DeepSeek Flash、M3.1 Flash 和 M3。订阅 API 还提供 M2.7 和 M2.7 Highspeed，这两个模型未出现在此次 OAuth 目录中。需要继续使用它们时，可在 CPA 的 API Key 渠道单独保留这两个模型的映射。
 
 CPA 加载凭证时，插件向 MiniMax Code 查询该账号的聊天模型、输入类型和思考强度，过滤已停用及非文本输出模型。目录按会话缓存，过期后由 CPA 下次查询时更新。上游查询失败时使用下表中的内置列表。
 
@@ -161,12 +182,8 @@ CPA 加载凭证时，插件向 MiniMax Code 查询该账号的聊天模型、�
 | `DeepSeek-V4.1-Flash-1217` | — | 1,000,000 | 393,216 |
 | `MiniMax-M3.1-Flash` | `mm-m3.1-flash` | 1,000,000 | 512,000 |
 | `MiniMax-M3` | `mm-m3` | 1,000,000 | 512,000 |
-| `MiniMax-M2.7` | `mm-m2.7` | 204,800 | 131,072 |
-| `MiniMax-M2.7-highspeed` | `mm-m2.7-highspeed` | 204,800 | 131,072 |
 
 插件把 `DeepSeek-V4.1-Flash-1217` 映射为 MiniMax Code 使用的 `DeepSeek-Flash`。如果上游返回了其他模型，插件会拒绝响应，并在日志中记录 `upstream switched model`，避免默默使用替代模型。
-
-通过 ACP 使用 MCode 时，如果能选模型却看不到上下文窗口或思考强度，请检查 `~/.minimax/config.yaml` 中自定义模型的 `contextWindowOptions` 和 `thinking.effortOptions`。只填 `limit.context` 会固定窗口大小。
 
 ## 额度与签到
 

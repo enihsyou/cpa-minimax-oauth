@@ -17,8 +17,6 @@ func TestModelCatalogAndRouting(t *testing.T) {
 		{"DeepSeek-V4.1-Flash-1217", "DeepSeek-Flash", 1000000, 393216},
 		{"MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash", 1000000, 512000},
 		{"MiniMax-M3", "MiniMax-M3", 1000000, 512000},
-		{"MiniMax-M2.7", "MiniMax-M2.7", 204800, 131072},
-		{"MiniMax-M2.7-highspeed", "MiniMax-M2.7-highspeed", 204800, 131072},
 	}
 	if len(models) != len(cases) {
 		t.Fatalf("got %d models, want %d", len(models), len(cases))

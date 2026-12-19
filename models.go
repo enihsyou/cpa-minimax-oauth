@@ -14,17 +14,12 @@ type modelSpec struct {
 }
 
 // 客户端使用 API 模型 ID，OAuth 请求仍使用 mavis 识别的名称。
-//
-// M2、M3 系列的 Context/MaxOut 取自 models.dev 目录（MiniMax Code 客户端自己读的那份，
-// ~/.minimax/cache/models-dev-catalog.json），并且都低于 mavis 实测的
-// max_tokens 硬上限（M3 家族 524288、M2.x 196608），所以声明值一定可用。
+// 账号目录不可用时，只公布已确认支持 MiniMax Code OAuth 的模型。
 var modelSpecs = []modelSpec{
 	{ID: "MiniMax-M4", Upstream: "MiniMax-M4", Display: "MiniMax M4", Context: 1000000, MaxOut: 262144},
 	{ID: "DeepSeek-V4.1-Flash-1217", Upstream: "DeepSeek-Flash", Display: "DeepSeek Flash", Context: 1000000, MaxOut: 393216},
 	{ID: "MiniMax-M3.1-Flash", Upstream: "MiniMax-M3.1-Flash", Display: "MiniMax M3.1 Flash", Context: 1000000, MaxOut: 512000},
 	{ID: "MiniMax-M3", Upstream: "MiniMax-M3", Display: "MiniMax M3", Context: 1000000, MaxOut: 512000},
-	{ID: "MiniMax-M2.7", Upstream: "MiniMax-M2.7", Display: "MiniMax M2.7", Context: 204800, MaxOut: 131072},
-	{ID: "MiniMax-M2.7-highspeed", Upstream: "MiniMax-M2.7-highspeed", Display: "MiniMax M2.7 Highspeed", Context: 204800, MaxOut: 131072},
 }
 
 func pluginModels() []modelInfo {
