@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	clientID  = "mcode-public"
+	clientID   = "mcode-public"
 	oauthScope = "agent.default"
 	audience   = "agent-backend"
 
@@ -91,6 +91,8 @@ func pkcePair() (verifier, challenge string, err error) {
 }
 
 func startDeviceCode(ctx context.Context, region string) (*deviceCodeResponse, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	verifier, challenge, errPKCE := pkcePair()
 	if errPKCE != nil {
 		return nil, "", errPKCE
@@ -115,19 +117,21 @@ func startDeviceCode(ctx context.Context, region string) (*deviceCodeResponse, s
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 400 {
-		return nil, "", fmt.Errorf("device code HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return nil, "", fmt.Errorf("device code HTTP %d", resp.StatusCode)
 	}
 	var out deviceCodeResponse
 	if errUnmarshal := json.Unmarshal(raw, &out); errUnmarshal != nil {
-		return nil, "", fmt.Errorf("decode device code: %w (%s)", errUnmarshal, truncate(string(raw), 200))
+		return nil, "", fmt.Errorf("decode device code: %w", errUnmarshal)
 	}
 	if out.DeviceCode == "" {
-		return nil, "", fmt.Errorf("device code response missing device_code: %s", truncate(string(raw), 300))
+		return nil, "", errors.New("device code response missing device_code")
 	}
 	return &out, verifier, nil
 }
 
 func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (*tokenResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	form := url.Values{}
 	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
 	form.Set("device_code", deviceCode)
@@ -153,7 +157,7 @@ func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (
 		if out.Error != "" {
 			return nil, &oauthPendingError{code: out.Error, message: out.ErrorDesc}
 		}
-		return nil, fmt.Errorf("token HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return nil, fmt.Errorf("token HTTP %d", resp.StatusCode)
 	}
 	return &out, nil
 }
@@ -210,31 +214,23 @@ func refreshAccessToken(ctx context.Context, region, refreshToken string) (*toke
 	return nil, lastErr
 }
 
-// refreshHTTPError 表示服务端确实应答了但状态码不对（或回了空 access_token）。
-//
-// 措辞在这里是有后果的：宿主的 refreshErrorFromError 只要从错误文本里认出
-// "status 401"/"401 unauthorized"，就把 LastError 记成 Code=unauthorized 并把
-// NextRefreshAfter **清零**，凭据从此被 auto-refresh 循环和选择器双双跳过，
-// 只有重启进程或重新授权才能出来（sdk/cliproxy/auth/conductor_cooldown.go:1553、
-// conductor_refresh.go:495-507、auto_refresh_loop.go:360）。
-// 所以只有**确凿的 OAuth 拒绝**（响应里带 error 字段，如 invalid_grant）才用
-// "status 401" 这个形状——那种情况本来就该停下来要人重新登录。
-// 401 但没有任何 OAuth error 字段（新网络里常见的强制门户/透明代理劫持）不能
-// 冒充成吊销，改用不匹配的措辞，让宿主走 5 分钟退避、保留自动恢复的机会。
+// CPA 会从错误文本识别失效凭证。只传递明确的 OAuth 拒绝，
+// 避免网关错误页中的 “401 Unauthorized” 误停刷新或泄露响应内容。
 type refreshHTTPError struct {
 	status     int
-	body       string
 	oauthError string
 }
 
 func (e *refreshHTTPError) Error() string {
-	if e.oauthError == "" && e.status == http.StatusUnauthorized {
-		return fmt.Sprintf("minimax refresh rejected (http %d, no oauth error body): %s", e.status, truncate(e.body, 300))
+	if (e.status == http.StatusBadRequest || e.status == http.StatusUnauthorized) && e.oauthError == "invalid_grant" {
+		return fmt.Sprintf("minimax refresh status %d: invalid_grant", e.status)
 	}
-	return fmt.Sprintf("minimax refresh status %d: %s", e.status, truncate(e.body, 300))
+	return fmt.Sprintf("minimax refresh failed (http %d)", e.status)
 }
 
 func doTokenRefresh(ctx context.Context, region, form string) (*tokenResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	req, errReq := http.NewRequestWithContext(ctx, http.MethodPost, siteFor(region).account+"/oauth2/token", strings.NewReader(form))
 	if errReq != nil {
 		return nil, errReq
@@ -246,12 +242,13 @@ func doTokenRefresh(ctx context.Context, region, form string) (*tokenResponse, e
 		return nil, errDo
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out tokenResponse
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 400 || out.AccessToken == "" {
-		return nil, &refreshHTTPError{status: resp.StatusCode, body: string(raw), oauthError: out.Error}
+	if err != nil || json.Unmarshal(raw, &out) != nil {
+		return nil, &refreshHTTPError{status: resp.StatusCode}
+	}
+	if resp.StatusCode != http.StatusOK || out.Error != "" || strings.TrimSpace(out.AccessToken) == "" {
+		return nil, &refreshHTTPError{status: resp.StatusCode, oauthError: out.Error}
 	}
 	return &out, nil
 }

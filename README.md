@@ -192,11 +192,10 @@ curl "http://127.0.0.1:8317/v0/resource/plugins/minimax-code/status"
 > 但**只有确凿的 401 才能用这个形状**，两处的区别很要紧：
 >
 > - 执行路径不再本地预判 `expires_at` 然后凭空造一条 401，一律让 mavis 判——真过期才有证据。
-> - `auth.refresh` 的失败：如果错误文本长得像 `status 401`，宿主会把 `NextRefreshAfter` **清零**并把
->   凭据永久摘出轮询池（`sdk/cliproxy/auth/conductor_refresh.go:495-507`），之后 auto-refresh 和
->   选择器双双跳过它，只有重启进程或重新授权才出得来。所以刷新失败里只有响应带 OAuth `error`
->   字段（`invalid_grant` 这类，本来就该重新登录）才用 `status 401`；换新网络时强制门户/透明代理
->   伪装的 401 改用别的措辞，让宿主走 5 分钟退避、保留自愈。传输层错误还会做有界重试（0/2/5 秒）。
+> - 登录和续期每次 HTTP 请求限时 10 秒。续期遇到传输错误最多尝试三次，重试前分别等待 2 秒和 5 秒。
+>   HTTP 400 或 401 且 OAuth 明确返回 `invalid_grant` 时向 CPA 报告凭证失效。
+>   其他应答仅报告 HTTP 编号，避免把代理错误页的文本当成凭证失效信号，也避免记录响应中的敏感信息。
+>   续期成功后保存轮换后的 refresh token，上游省略该字段时保留原值。
 
 ## 工作原理
 
