@@ -8,11 +8,14 @@ import (
 	"strings"
 )
 
+// CPA 的管理路由由所有插件共享。
+const managementPrefix = "/plugins/" + pluginID
+
 func handleManagementRegister() (any, error) {
 	return managementRegistrationResponse{
 		Routes: []managementRoute{
-			{Method: "GET", Path: "/status", Description: "插件状态与签到结果"},
-			{Method: "POST", Path: "/checkin", Description: "立即对全部账号执行签到"},
+			{Method: "GET", Path: managementPrefix + "/status", Description: "插件状态与签到结果"},
+			{Method: "POST", Path: managementPrefix + "/checkin", Description: "立即对全部账号执行签到"},
 		},
 	}, nil
 }

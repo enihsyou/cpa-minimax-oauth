@@ -127,11 +127,13 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 
 本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
 
-**可以同时安装原版和本 Fork，建议只启用其中一个。** 原版 v0.6.1 默认使用 `mm-*` 模型别名，两边的控制台也各有独立地址，但它们都注册了 `GET /v0/management/status` 和 `POST /v0/management/checkin`。在 CPA v8.1.31 上同时启用两版时，两个控制台都能打开，[CPA 只保留优先级较高的管理路由](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.31/internal/pluginhost/management.go#L151-L159)。手动签到只会交给其中一个插件处理。
+**只启用一个插件来管理同一份 MiniMax OAuth 凭证。** 从原版迁移时请停用原版，避免两个插件分别刷新同一份令牌。`cpa-minimax` 与本插件共用 `minimax` Provider，请勿同时启用。
+
+[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 也包含 MiniMax Code。如果只用它接入其他服务，可在它的 `disabled_providers` 中加入 `minimax-code`。若两个插件都要使用 MiniMax，请分别登录，并保留它的 `minimax-code/` 模型前缀以区分渠道。
 
 迁移前备份 CPA 配置、动态库和凭证。停用旧插件后即可保留它供回退。如果准备卸载，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。
 
-- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置。已有的 `minimax` 凭证可直接使用。
+- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置。已有的 `minimax` 凭证可直接使用。手动签到脚本请改用下方的新管理地址。
 - **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按下表更新。
 - **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key，和本 Fork 共用 `minimax` 这个 Provider ID。即使为模型添加前缀，Provider ID 也不会改变。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
@@ -141,7 +143,7 @@ ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \
 重新启用插件后，用下面的命令检查实际加载的版本。返回的 `version` 应与构建脚本打印的版本一致，`checkin.auto_checkin` 应与配置一致。
 
 ```bash
-curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/status
+curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/plugins/cpa-minimax-oauth/status
 ```
 
 ## 模型
@@ -173,7 +175,8 @@ curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v
 
 | 入口 | 用途 |
 | --- | --- |
-| `POST /v0/management/checkin` | 使用 CPA 管理密钥为全部启用账号签到 |
+| `GET /v0/management/plugins/cpa-minimax-oauth/status` | 使用 CPA 管理密钥查看状态 |
+| `POST /v0/management/plugins/cpa-minimax-oauth/checkin` | 使用 CPA 管理密钥为全部启用账号签到 |
 
 凭证文件保存在 CPA 的 `oauth.auth-dir` 下，新文件名可能包含账号 ID、昵称和套餐，分享日志或截图前请遮盖这些信息。
 

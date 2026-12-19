@@ -15,3 +15,16 @@ func TestCheckinStatus(t *testing.T) {
 		t.Fatal("status exposed identity or modified original results")
 	}
 }
+
+func TestManagementRouteScope(t *testing.T) {
+	result, err := handleManagementRegister()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := result.(managementRegistrationResponse)
+	for _, route := range reg.Routes {
+		if !strings.HasPrefix(route.Path, "/plugins/cpa-minimax-oauth/") {
+			t.Fatalf("unscoped management route %s", route.Path)
+		}
+	}
+}
