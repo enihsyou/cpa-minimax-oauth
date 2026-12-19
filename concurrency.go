@@ -13,7 +13,9 @@ type requestSlots struct {
 	changed chan struct{}
 }
 
-var inference = requestSlots{active: make(map[string]int), changed: make(chan struct{})}
+const defaultMaxConcurrency = 2
+
+var inference = requestSlots{limit: defaultMaxConcurrency, active: make(map[string]int), changed: make(chan struct{})}
 
 func (s *requestSlots) setLimit(n int) {
 	s.mu.Lock()

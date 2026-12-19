@@ -141,7 +141,7 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",
 			Logo:             "",
 			ConfigFields: []configField{
-				{Name: "max-concurrency", Type: "integer", Default: 0, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
+				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，关闭后仍可手动签到。"},
 				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},
 			},

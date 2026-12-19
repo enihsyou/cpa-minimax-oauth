@@ -250,7 +250,7 @@ func configurePlugin(request []byte) error {
 		MaxConcurrency int    `yaml:"max-concurrency"`
 		AutoCheckin    bool   `yaml:"auto-checkin"`
 		CheckinTime    string `yaml:"checkin-time"`
-	}{AutoCheckin: true, CheckinTime: defaultCheckinTime}
+	}{MaxConcurrency: defaultMaxConcurrency, AutoCheckin: true, CheckinTime: defaultCheckinTime}
 	if err := yaml.Unmarshal(req.ConfigYAML, &cfg); err != nil {
 		return fmt.Errorf("invalid plugin configuration: %w", err)
 	}
