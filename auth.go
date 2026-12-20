@@ -103,7 +103,7 @@ func buildAuthData(st storage) authData {
 	}
 	label := firstNonEmpty(st.Label, "MiniMax")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
-	return authData{
+	auth := authData{
 		Provider:    providerKey,
 		Label:       label,
 		StorageJSON: encodeStorage(st),
@@ -114,15 +114,11 @@ func buildAuthData(st storage) authData {
 		Metadata: map[string]any{
 			"type":                     providerKey,
 			"region":                   st.Region,
-			"uid":                      st.UID,
 			"access_token":             st.AccessToken,
 			"refresh_token":            st.RefreshToken,
 			"expires_at":               st.ExpiresAt,
 			"refresh_interval_seconds": interval,
-			// 本插件只有一个账号，一旦凭据被冷却/判成不可用，选择器就直接 503
-			// "auth_unavailable"，请求根本进不到插件里，也就没法用「请求顺带触发就地续期」
-			// 这条快路；只能干等宿主下一次刷新（实测最长 15 分钟量级）。
-			// 关掉冷却换来的是：上游 429/5xx 时这个凭据不会被摘出轮询，会被持续重试。
+			// 5 小时额度用尽时，部分模型仍能使用周额度。不要因一次限流冷却整份凭证。
 			"disable_cooling": true,
 		},
 		Attributes: map[string]string{
@@ -132,6 +128,11 @@ func buildAuthData(st storage) authData {
 		},
 		NextRefreshAfter: nextRefreshAt(st),
 	}
+	// 签到用的 UID 与会员接口返回的 realUserID 用途不同。
+	if st.UID != "" {
+		auth.Metadata["uid"] = st.UID
+	}
+	return auth
 }
 
 func nextRefreshAt(st storage) time.Time {

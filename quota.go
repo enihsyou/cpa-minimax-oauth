@@ -174,10 +174,10 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
 		{Key: "credit_batches", Label: "积分批次", Value: float64(q.Batches), Format: "number"},
 	}
-	out.Summary = append(out.Summary, extras...)
 	if q.Expiring > 0 {
 		out.Summary = append(out.Summary, quotaMetric{Key: "credits_expiring_7d", Label: "7 天内过期", Value: q.Expiring, Unit: "credits", Format: "number"})
 	}
+	out.Summary = append(out.Summary, extras...)
 	bucket := quotaBucket{Window: "余额", Description: strconv.FormatFloat(q.Remaining, 'f', -1, 64) + " 积分"}
 	if q.Granted > 0 {
 		bucket.RemainingFraction = q.Remaining / q.Granted

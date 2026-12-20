@@ -175,9 +175,9 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		{"credits", "积分余额", "credits", m.Credits.Total},
 		{"credits_free", "免费积分", "credits", m.Credits.Free},
 		{"credits_paid", "付费积分", "credits", m.Credits.Paid},
-		{"token_remaining", "套餐剩余 Token", "tokens", m.Tokens},
+		{"token_remaining", "预估 Token 余量", "", m.Tokens},
 	} {
-		if value, err := metric.amount.Float64(); err == nil && value >= 0 && (metric.unit != "tokens" || m.Subscribed) {
+		if value, err := metric.amount.Float64(); err == nil && value >= 0 && (metric.key != "token_remaining" || m.Subscribed) {
 			out.Summary = append(out.Summary, quotaMetric{Key: metric.key, Label: metric.label, Unit: metric.unit, Value: value, Format: "number"})
 		}
 	}

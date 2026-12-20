@@ -18,7 +18,7 @@ func (f quotaTransport) RoundTrip(r *http.Request) (*http.Response, error) { ret
 func TestAccountQuota(t *testing.T) {
 	old := httpClient
 	t.Cleanup(func() { httpClient = old })
-	const complete = `{"total_count":2,"details":[{"remaining_amount":"0","granted_amount":"20","consumed_amount":"20","expire_at_ms":1},{"remaining_amount":"40.25","granted_amount":"50","consumed_amount":"9.75"}]}`
+	complete := fmt.Sprintf(`{"total_count":2,"details":[{"remaining_amount":"0","granted_amount":"20","consumed_amount":"20","expire_at_ms":1},{"remaining_amount":"40.25","granted_amount":"50","consumed_amount":"9.75","expire_at_ms":%d}]}`, time.Now().Add(time.Hour).UnixMilli())
 	const partial = `{"total_count":21,"details":[]}`
 	const mplan = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build","op_group_id":"other","token_plan_expires_at":1893456000000,"tp_remains":500,"op_credit_summary":{"total_remaining_amount":"40.25","free_remaining_amount":"0","purchased_remaining_amount":40.25}}}`
 	const token = `{"has_token_plan":true,"subscription_type":"token_plan","token_plan_tier":"Max"}`
@@ -98,8 +98,13 @@ func TestAccountQuota(t *testing.T) {
 				t.Fatal("invented subscription")
 			}
 			if tc.name == "both" {
-				if len(got.Summary) != 7 || got.Summary[4].Key != "credits_free" || got.Summary[4].Value != 0 || got.Summary[5].Value != 40.25 || got.Summary[6].Value != 500 {
-					t.Fatalf("missing membership metrics: %s", raw)
+				if len(got.Summary) != 8 || got.Summary[4].Key != "credits_expiring_7d" ||
+					got.Summary[5].Key != "credits_free" || got.Summary[5].Value != 0 || got.Summary[6].Value != 40.25 {
+					t.Fatalf("missing credit metrics: %s", raw)
+				}
+				last := got.Summary[len(got.Summary)-1]
+				if last.Key != "token_remaining" || last.Label != "预估 Token 余量" || last.Value != 500 || last.Unit != "" {
+					t.Fatalf("expected raw tp_remains after credits: %s", raw)
 				}
 			}
 			if tc.wantCredits {
@@ -135,5 +140,18 @@ func TestPlanBuckets(t *testing.T) {
 		if len(got) != 1 || got[0].RemainingFraction != tc.fraction || got[0].Description != tc.desc || got[0].ResetTime != "" {
 			t.Errorf("%s: %+v", tc.raw, got)
 		}
+	}
+}
+
+func TestExhaustedIntervalKeepsWeeklyQuota(t *testing.T) {
+	b := planBuckets(map[string]any{
+		"current_interval_remaining_percent": 0.0,
+		"current_weekly_remaining_percent":   64.0,
+	}, time.Time{})
+	if len(b) != 2 || b[0].RemainingFraction != 0 || b[1].Window != "weekly" || b[1].RemainingFraction != .64 {
+		t.Fatalf("windows: %+v", b)
+	}
+	if buildAuthData(storage{}).Metadata["disable_cooling"] != true {
+		t.Fatal("credential cooling enabled")
 	}
 }

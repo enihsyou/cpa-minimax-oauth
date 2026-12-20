@@ -44,6 +44,12 @@ func TestLoginIdentity(t *testing.T) {
 		return v.(authLoginPollResponse).Auth
 	}
 	auth := login()
+	if _, present := auth.Metadata["uid"]; present || strings.Contains(string(auth.StorageJSON), `"uid"`) {
+		t.Fatal("login wrote a missing UID")
+	}
+	if got := buildAuthData(storage{UID: "existing"}).Metadata["uid"]; got != "existing" {
+		t.Fatal("lost existing UID")
+	}
 	if auth.FileName != "minimax-123-alice-m-plan-build.json" || auth.ID != auth.FileName || auth.Label != "Alice (123) · M Plan Build" {
 		t.Fatalf("unexpected identity %s %s %s", auth.FileName, auth.ID, auth.Label)
 	}
