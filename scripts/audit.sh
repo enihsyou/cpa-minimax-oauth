@@ -46,7 +46,7 @@ LEAK=$(git ls-files | grep -E '(^|/)(auth|auths)/|\.env|config\.json$|\.pem$|\.k
 if [[ -n "$LEAK" ]]; then printf '  x 跟踪了凭据类文件:\n%s\n' "$LEAK"; FAIL=1; else printf '  ok 未跟踪任何凭据文件\n'; fi
 
 say "4. 提交元信息"
-git log --all --format='  ok %an <%ae>' | sort -u
+git log --all --format='  作者 %an <%ae>  提交者 %cn <%ce>' | sort -u
 
 say "5. 构建产物"
 ART=$(git ls-files | grep -E '\.(dylib|so|dll|h)$|^dist/' || true)

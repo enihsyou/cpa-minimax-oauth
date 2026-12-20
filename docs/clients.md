@@ -43,4 +43,4 @@ CPA 加载凭证时，插件向 MiniMax Code 查询该账号的聊天模型、�
 | `MiniMax-M3.1-Flash` | `mm-m3.1-flash` | 1,000,000 | 512,000 |
 | `MiniMax-M3` | `mm-m3` | 1,000,000 | 512,000 |
 
-插件直接沿用 MiniMax Code 目录返回的模型 ID、显示名与参数，不做硬编码改名。如果上游返回了其他模型，插件会拒绝响应，并在日志中记录 `upstream switched model`，避免默默使用替代模型。
+插件直接沿用 MiniMax Code 目录返回的模型 ID、显示名与参数，不做硬编码改名。如果上游返回了其他模型，插件会拒绝响应，客户端错误中会显示 `model_mismatch`。在 CPA 日志中搜索 `minimax upstream rejected request` 可定位被拒绝的请求。
