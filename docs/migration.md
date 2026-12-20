@@ -16,11 +16,9 @@
 
 如果迁移后缺少模型，请对照 MiniMax Code 的账号目录，并检查 CPA 的 `oauth.excluded-models.minimax` 是否排除了目标模型。
 
-重新启用插件后，用下面的命令检查实际加载的版本。返回的 `version` 应与构建脚本打印的版本一致，`checkin.auto_checkin` 应与配置一致。
+重新启用插件后，按 [v8 管理接口示例](development.md#管理接口)核对加载的版本和签到设置。
 
-```bash
-curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/plugins/cpa-minimax-oauth/status
-```
+新版只为新登录的账号生成形如 `minimax-0123456789abcdef.json` 的文件名。旧凭证继续使用原文件名，刷新令牌不会改名。如果旧路径包含个人信息，可以在 CPA 停止后重命名凭证文件。改名会改变 CPA 识别凭证的文件名，依赖旧名称的配置也要更新。
 
 最后回到[快速上手](../README.md#验证请求)，确认请求由预期的凭证处理。
 
@@ -33,7 +31,7 @@ curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v
 | 额度 | 签到积分 | 显示套餐档位、到期日、5 小时和周额度及免费和付费积分 |
 | 模型 | 支持到 M3.1 Flash | 按账号发现新模型和思考强度，内置 M4、DeepSeek Flash 等模型的映射 |
 | 客户端模型名 | `mm-*` 别名 | 与订阅 API Key 渠道一致，见[模型表](clients.md#模型) |
-| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 国内站和国际站分别登录，凭证 Provider 为 `minimax`，新文件名可包含账号和套餐 |
+| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 国内站和国际站分别登录，凭证 Provider 为 `minimax`，文件名使用站点与账号 ID 的短指纹 |
 | 自动签到 | 默认运行 | 可开关、可设置每日签到时间，单个账号出错时只重试该账号 |
 | 手动签到 | 可从匿名控制台触发 | 仅允许通过管理密钥触发 |
 | 续期失败处理 | 根据上游错误判断是否需要登录 | 限制 OAuth 请求耗时，避免把代理错误页误判为凭证失效 |

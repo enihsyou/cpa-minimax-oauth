@@ -10,14 +10,35 @@ bash scripts/build.sh --package
 
 ## 管理接口
 
-| 入口 | 用途 |
-| --- | --- |
-| `GET /v0/management/plugins/cpa-minimax-oauth/status` | 使用 CPA 管理密钥查看状态 |
-| `POST /v0/management/plugins/cpa-minimax-oauth/checkin` | 使用 CPA 管理密钥为全部启用账号签到 |
+使用 [CPA Management API v8](https://help.router-for.me/cn/management/apiv8.html)。先设置管理密钥 `CPA_MANAGEMENT_KEY`，再用下列命令查询状态。示例依赖 `curl` 和 `jq`。
+
+```bash
+base="${CPA_URL:-http://127.0.0.1:8317}/v8/management"
+id=cpa-minimax-oauth
+auth="Authorization: Bearer ${CPA_MANAGEMENT_KEY:?请设置管理密钥}"
+generation=$(curl -fsS -H "$auth" "$base/plugins" |
+  jq -er --arg id "$id" '.plugins[] | select(.id == $id and .effective_enabled) | .runtime_generation') || exit 1
+route="$base/plugin-routes/$id/plugins/$id"
+curl -fsS -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/status"
+```
+
+路径中的第一个插件 ID 用于 v8 路由选择，后面的 `/plugins/cpa-minimax-oauth` 是插件在 CPA 中注册的路径。重载或升级后要重新查询 `runtime_generation`。
+
+要立即为全部启用账号签到，在同一终端执行以下命令。
+
+```bash
+curl -fsS -X POST -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/checkin"
+```
+
+## 凭证显示
+
+新登录使用站点和账号 ID 的 SHA-256 前 16 个十六进制字符作为文件名后缀。相同账号在同一站点重复登录时文件名稳定，改昵称和切换套餐不会改变它。查询不到账号 ID 时使用随机值。短指纹会让同一账号的记录可以相互关联，请勿把它当作匿名化保证。
+
+Oh My CPA 的凭证标题优先读取 CPA 的 `email`，其次是 `project_id` 和文件名。插件通过运行时属性 `account_email` 提供 MiniMax 昵称，CPA 管理接口的 `email` 因此可能是昵称。凭证使用 `label` 保存昵称，不额外存储邮箱。
 
 ## 额度查询与签到调度
 
-套餐与积分独立查询，缺少其中一项时仍会显示另一项。会员接口提供套餐到期日、免费积分和付费积分时，插件会一并展示。免费积分可能来自多种活动。积分明细按未过期批次汇总，最多读取 100 批。明细不完整时仍可显示会员接口返回的余额，省略依赖完整明细的统计。
+套餐与积分独立查询，缺少其中一项时仍会显示另一项。开启 `show-credit-details` 后，摘要会附加免费和付费积分、消耗、累计发放和批次。Oh My CPA 的原始配额诊断复用同一份摘要。免费积分可能来自多种活动。积分明细按未过期批次汇总，最多读取 100 批。明细不完整时仍可显示会员接口返回的余额，省略依赖完整明细的统计。
 
 到点后，插件为已启用的账号签到，全部完成就等到次日。遇到网络错误等临时故障，20 分钟后重试失败的账号。没有可用账号时也会在 20 分钟后再查一次。
 
