@@ -22,7 +22,7 @@ route="$base/plugin-routes/$id/plugins/$id"
 curl -fsS -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/status"
 ```
 
-路径中的第一个插件 ID 用于 v8 路由选择，后面的 `/plugins/cpa-minimax-oauth` 是插件在 CPA 中注册的路径。重载或升级后要重新查询 `runtime_generation`。
+v8 用第一个 `$id` 选择插件。后面的 `/plugins/$id/status` 是本插件声明的完整路径，前缀由插件自行选择。CPA v8.1.31 注册时仍按 HTTP 方法和路径全局去重，冲突时跳过低优先级路由，因此这里用插件 ID 区分不同插件的 `/status` 和 `/checkin`。只有请求头中的 `runtime_generation` 需要在重载或升级后重新查询。
 
 要立即为全部启用账号签到，在同一终端执行以下命令。
 
