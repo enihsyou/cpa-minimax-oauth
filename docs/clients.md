@@ -19,7 +19,7 @@ mcode -m custom_provider:cpa/MiniMax-M3.1-Flash
 
 ## 接入 Claude Code
 
-先按[验证请求](../README.md#验证请求)设置 `CPA_URL` 和 `CPA_API_KEY`。
+将 CPA 地址和 **CPA 客户端密钥**分别设为环境变量 `CPA_URL`（例如 `http://127.0.0.1:8317`）和 `CPA_API_KEY`。
 
 ```bash
 ANTHROPIC_BASE_URL="$CPA_URL" ANTHROPIC_AUTH_TOKEN="$CPA_API_KEY" \

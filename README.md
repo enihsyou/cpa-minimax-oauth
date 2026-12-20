@@ -1,12 +1,18 @@
 # MiniMax OAuth for CLIProxyAPI
 
-让 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）用独立的 MiniMax Code 会话调用 M4、DeepSeek Flash 等模型。客户端只需连接网关，CPA 负责统计请求、保存凭证和自动续期。你可以在 CPA 或 Oh My CPA 里查看 M Plan / Token Plan 的 5 小时额度、周额度和签到积分。
+让 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）通过独立的 MiniMax Code OAuth 会话调用 M4、DeepSeek Flash 等模型。客户端只需连接 CPA，由网关统一管理凭证、续期和用量统计。
 
-本项目从 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225) 分叉，面向 MiniMax 订阅用户独立维护和发布。从 `v0.7.0` 起使用独立的插件 ID `cpa-minimax-oauth`。详见[与原版的区别](docs/migration.md#与原版的区别)。
+从 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225) 分叉单独维护；之前在使用 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)、[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 或 [cpa-minimax](https://github.com/dillonzq/cpa-minimax)？请先看[迁移与冲突说明](docs/migration.md)，避免重复注册登录入口或凭证类型。
 
-已有 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)、[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 或 [cpa-minimax](https://github.com/dillonzq/cpa-minimax)？请先看[迁移与冲突说明](docs/migration.md)，避免重复注册登录入口或凭证类型。
+## 主要功能
 
-[开发与发布指南](docs/development.md)
+- **独立设备码 OAuth 登录**：分别支持国内站和国际站，与本机 MCode 会话隔离，自动续期并在网络抖动时重试。
+- **动态模型发现与转发**：按账号实时拉取 MiniMax Code 官方模型目录（支持 M4、DeepSeek Flash、M3.1 Flash、M3 等），沿用官方模型 ID；支持 Anthropic Messages 流式/非流式转发、防上游静默切换模型拦截，以及本地 Token 计数估算。
+- **套餐额度与积分视图**：在 CPA 或 Oh My CPA 展示 M Plan / Token Plan 档位、到期日、5 小时与周额度、积分余额和 7 天内过期提醒，支持按需展开积分明细。
+- **可选调度与每日签到**：支持每凭证并发上限、周额度耗尽后按模型冷却，以及每日自动签到。
+- **原生宿主集成**：全部上游流量走 CPA 宿主 HTTP 桥接，保留代理、取消和流式错误处理；不暴露自定义管理接口，提供六平台动态库。
+
+本地开发、测试与构建请看[开发与发布指南](docs/development.md)。
 
 ## 快速上手
 
@@ -29,25 +35,10 @@ plugins:
 
 网关可以独立登录，无需在服务器上安装 MiniMax Code。请勿从电脑复制 MCode 的令牌给网关共用，刷新令牌轮换时，另一个客户端可能失去登录态。
 
-### 验证请求
-
-下面以本机 CPA 为例。先将 **CPA 客户端密钥**放入环境变量 `CPA_API_KEY`。管理密钥仅用于管理接口，MiniMax 的 OAuth 令牌由网关保管。
-
-```bash
-export CPA_URL=http://127.0.0.1:8317
-curl -fsS "$CPA_URL/v1/messages" \
-  -H "x-api-key: ${CPA_API_KEY:?请先设置 CPA_API_KEY}" \
-  -H "anthropic-version: 2023-06-01" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"MiniMax-M3.1-Flash","max_tokens":256,"messages":[{"role":"user","content":"Reply OK"}]}'
-```
-
-收到消息后，检查 CPA 里对应 OAuth 凭证的成功请求数是否增加。如果同一模型有多个渠道，也可以在 MiniMax 官网核对来源。用量明细通常延迟几分钟，导出的 CSV 用 `-` 表示网页上的「订阅 API 调用」，「MiniMax Code」则保留原名。
-
 ### 接入客户端
 
 - [MiniMax Code 与 T3 Code](docs/clients.md#让-minimax-code-通过-cpa-调用模型) 可直接参考 [MCode 配置示例](examples/mcode-config.yaml)。
-- [Claude Code](docs/clients.md#接入-claude-code) 可沿用上面的 CPA 地址和客户端密钥。
+- [Claude Code](docs/clients.md#接入-claude-code) 可通过环境变量指定 CPA 地址和客户端密钥。
 
 插件按账号发现模型，使用与订阅 API 一致的模型 ID，不添加前缀。OAuth 和订阅 API 的可用模型有差异，详见[模型与上下文限制](docs/clients.md#模型)。
 
