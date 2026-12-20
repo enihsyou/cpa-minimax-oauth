@@ -14,6 +14,7 @@ def check_packages(directory: Path, version: str) -> None:
         "linux_amd64": "so",
         "linux_arm64": "so",
         "windows_amd64": "dll",
+        "windows_arm64": "dll",
     }
     expected = {f"cpa-minimax-oauth_{version}_{key}.zip" for key in platforms}
     actual = {path.name for path in directory.glob("*.zip")}

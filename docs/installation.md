@@ -4,7 +4,7 @@
 
 ## 从 Release 手动安装
 
-从 [Releases](https://github.com/enihsyou/cpa-minimax-code/releases) 下载匹配 CPA 平台的 ZIP 和同一版本的 `checksums.txt`。支持 Linux 和 macOS 的 AMD64、ARM64，以及 Windows AMD64。安装预发布版时也可用这个方法。
+从 [Releases](https://github.com/enihsyou/cpa-minimax-code/releases) 下载匹配 CPA 平台的 ZIP 和同一版本的 `checksums.txt`。支持 Linux、macOS 和 Windows 的 AMD64、ARM64。安装预发布版时也可用这个方法。
 
 以 Linux AMD64 为例，在下载目录执行以下命令（将示例版本号换成下载的版本），然后[安装动态库](#安装动态库)。
 

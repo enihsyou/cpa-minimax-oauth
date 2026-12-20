@@ -50,6 +50,7 @@ jobs:
           - {os: ubuntu-22.04, goos: linux, arch: amd64}
           - {os: ubuntu-22.04-arm, goos: linux, arch: arm64}
           - {os: windows-2025, goos: windows, arch: amd64}
+          - {os: windows-11-arm, goos: windows, arch: arm64}
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -58,7 +59,23 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+      - name: Setup MSYS2 CLANGARM64 toolchain
+        if: matrix.goos == 'windows' && matrix.arch == 'arm64'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          path-type: inherit
+          install: mingw-w64-clang-aarch64-toolchain
+      - name: Build and package (Windows ARM64)
+        if: matrix.goos == 'windows' && matrix.arch == 'arm64'
+        shell: msys2 {0}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.arch }}
+          CC: clang
+        run: bash scripts/build.sh --package
       - name: Build and package
+        if: !(matrix.goos == 'windows' && matrix.arch == 'arm64')
         shell: bash
         env:
           GOOS: ${{ matrix.goos }}
