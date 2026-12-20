@@ -146,37 +146,38 @@ func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (
 	req.Header.Set("Accept", "application/json")
 	resp, errDo := httpClient.Do(req)
 	if errDo != nil {
-		return nil, errDo
+		return nil, errPollRetry
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests {
+		return nil, errPollRetry
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, errPollRetry
+	}
 	var out tokenResponse
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 400 || out.AccessToken == "" {
-		if out.Error != "" {
-			return nil, &oauthPendingError{code: out.Error, message: out.ErrorDesc}
-		}
-		return nil, fmt.Errorf("token HTTP %d", resp.StatusCode)
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, fmt.Errorf("invalid token response (HTTP %d)", resp.StatusCode)
+	}
+	switch out.Error {
+	case "authorization_pending", "slow_down":
+		return nil, errPollPending
+	case "temporarily_unavailable", "server_error":
+		return nil, errPollRetry
+	case "access_denied", "expired_token", "invalid_grant":
+		return nil, fmt.Errorf("device authorization failed: %s", out.Error)
+	}
+	if resp.StatusCode != http.StatusOK || out.Error != "" || strings.TrimSpace(out.AccessToken) == "" {
+		return nil, fmt.Errorf("device authorization failed (HTTP %d)", resp.StatusCode)
 	}
 	return &out, nil
 }
 
-// oauthPendingError 表示设备码还没被确认（RFC 8628 的 authorization_pending / slow_down）。
-type oauthPendingError struct {
-	code    string
-	message string
-}
-
-func (e *oauthPendingError) Error() string { return e.code + ": " + e.message }
-
-func isPending(err error) bool {
-	pe, ok := err.(*oauthPendingError)
-	if !ok {
-		return false
-	}
-	return pe.code == "authorization_pending" || pe.code == "slow_down"
-}
+var (
+	errPollPending = errors.New("device authorization pending")
+	errPollRetry   = errors.New("device authorization temporarily unavailable")
+)
 
 func refreshAccessToken(ctx context.Context, region, refreshToken string) (*tokenResponse, error) {
 	form := url.Values{}

@@ -279,7 +279,10 @@ func handleAuthLoginPoll(ctx context.Context, request []byte) (any, error) {
 
 	tok, errPoll := pollDeviceToken(ctx, session.Region, session.DeviceCode, session.Verifier)
 	if errPoll != nil {
-		if isPending(errPoll) {
+		switch errPoll {
+		case errPollRetry:
+			return authLoginPollResponse{Status: "pending", Message: "授权服务暂时不可用，稍后重试"}, nil
+		case errPollPending:
 			return authLoginPollResponse{Status: "pending", Message: "等待浏览器里确认授权"}, nil
 		}
 		// 设备码作废或被拒绝，会话没必要再留。

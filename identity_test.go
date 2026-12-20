@@ -94,3 +94,42 @@ func TestLoginIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestDevicePollSessionLifetime(t *testing.T) {
+	old := httpClient
+	defer func() { httpClient = old; dropPendingLogin("poll") }()
+	for _, tc := range []struct {
+		status  int
+		body    string
+		pending bool
+	}{
+		{0, "", true}, {503, "gateway unavailable", true}, {429, "", true},
+		{400, `{"error":"authorization_pending"}`, true},
+		{400, `{"error":"slow_down"}`, true},
+		{400, `{"error":"temporarily_unavailable"}`, true},
+		{400, `{"error":"expired_token"}`, false},
+		{403, `{"error":"access_denied","error_description":"private"}`, false},
+		{200, `{"access_token":"bad","expires_in":"invalid"}`, false},
+	} {
+		session := &pendingLogin{Region: "cn", ExpiresAt: time.Now().Add(time.Minute)}
+		savePendingLogin("poll", session)
+		httpClient = &http.Client{Transport: quotaTransport(func(*http.Request) (*http.Response, error) {
+			if tc.status == 0 {
+				return nil, context.DeadlineExceeded
+			}
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})}
+		v, err := handleAuthLoginPoll(context.Background(), []byte(`{"state":"poll"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := v.(authLoginPollResponse)
+		want := "error"
+		if tc.pending {
+			want = "pending"
+		}
+		if out.Status != want || (lookupPendingLogin("poll") == session) != tc.pending || strings.Contains(out.Message, "private") {
+			t.Fatalf("poll %d %s: %+v", tc.status, tc.body, out)
+		}
+	}
+}
