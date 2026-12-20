@@ -75,7 +75,7 @@ jobs:
           CC: clang
         run: bash scripts/build.sh --package
       - name: Build and package
-        if: !(matrix.goos == 'windows' && matrix.arch == 'arm64')
+        if: matrix.goos != 'windows' || matrix.arch != 'arm64'
         shell: bash
         env:
           GOOS: ${{ matrix.goos }}
