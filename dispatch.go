@@ -153,7 +153,7 @@ func pluginRegistration() registration {
 			Name:             "MiniMax OAuth",
 			Version:          pluginVersion,
 			Author:           "enihsyou",
-			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",
+			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-oauth",
 			Logo:             pluginLogo,
 			ConfigFields: []configField{
 				{Name: "cooldown-on-weekly-limit", Type: "boolean", Default: false, Description: "刷新额度确认周额度耗尽后，下次请求时按模型冷却至周重置。期间也会阻止免费和付费积分。"},

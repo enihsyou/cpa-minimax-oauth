@@ -20,10 +20,10 @@
 plugins:
   enabled: true
   store-sources:
-    - "https://raw.githubusercontent.com/enihsyou/cpa-minimax-code/main/registry.json"
+    - "https://raw.githubusercontent.com/enihsyou/cpa-minimax-oauth/main/registry.json"
 ```
 
-刷新插件商店，搜索 **MiniMax OAuth**，确认来源为 `enihsyou/cpa-minimax-code`，安装并启用 `cpa-minimax-oauth`。
+刷新插件商店，搜索 **MiniMax OAuth**，确认来源为 `enihsyou/cpa-minimax-oauth`，安装并启用 `cpa-minimax-oauth`。
 
 ### 登录 MiniMax
 

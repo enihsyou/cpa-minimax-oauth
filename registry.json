@@ -6,8 +6,8 @@
       "name": "MiniMax OAuth",
       "description": "通过 MiniMax Code OAuth 使用 M4、DeepSeek Flash 等模型。查看 M Plan / Token Plan 的 5 小时额度、周额度和积分余额。支持自动刷新凭证，可开启每日签到。",
       "author": "enihsyou",
-      "repository": "https://github.com/enihsyou/cpa-minimax-code",
-      "homepage": "https://github.com/enihsyou/cpa-minimax-code",
+      "repository": "https://github.com/enihsyou/cpa-minimax-oauth",
+      "homepage": "https://github.com/enihsyou/cpa-minimax-oauth",
       "license": "MIT",
       "tags": [
         "MiniMax Code",
