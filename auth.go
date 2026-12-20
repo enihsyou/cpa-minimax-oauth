@@ -51,8 +51,8 @@ func decodeStorage(raw []byte) (storage, error) {
 	if st.Region == "" {
 		st.Region = "cn"
 	}
-	if st.Type == "" {
-		st.Type = providerKey
+	if st.Type != providerKey {
+		return st, fmt.Errorf("expected minimax credential")
 	}
 	return st, nil
 }
@@ -155,7 +155,7 @@ func handleAuthParse(request []byte) (any, error) {
 		return nil, errUnmarshal
 	}
 	st, errDecode := decodeStorage(req.RawJSON)
-	if errDecode != nil || st.Type != providerKey {
+	if errDecode != nil {
 		return authParseResponse{Handled: false}, nil
 	}
 	auth := buildAuthData(st)

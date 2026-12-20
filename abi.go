@@ -61,8 +61,8 @@ import (
 // abiVersion 必须严格等于宿主支持的 ABI 版本（v8 为 1）。
 const abiVersion = 1
 
-// schemaVersion 对应 v8.0.20 的契约版本上限 6。
-const schemaVersion = 6
+// 多提供商目录需要 schema 9，多 OAuth 入口需要 schema 10。
+const schemaVersion = 10
 
 var (
 	hostAPI *C.cliproxy_host_api

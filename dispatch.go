@@ -44,12 +44,18 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			return nil, err
 		}
 		st, err := decodeStorage(req.StorageJSON)
-		if err == nil {
-			return okEnvelope(modelResponse{Provider: providerKey, Models: modelsForAccount(ctx, st)})
+		if err != nil || (req.AuthProvider != "" && req.AuthProvider != providerKey) {
+			return okEnvelope(modelResponse{})
 		}
-		fallthrough
+		return okEnvelope(modelResponse{Provider: providerKey, Models: modelsForAccount(ctx, st)})
 	case methodModelStatic:
-		return okEnvelope(modelResponse{Provider: providerKey, Models: pluginModels()})
+		// CPA 以凭证类型查目录，部分管理端则用登录入口名。首项保留执行器的提供商。
+		models := pluginModels()
+		return okEnvelope(map[string]any{"registrations": []modelResponse{
+			{Provider: providerKey, Models: models},
+			{Provider: portalCN, Models: models},
+			{Provider: portalGlobal, Models: models},
+		}})
 
 	case methodAuthIdentifier:
 		return okEnvelope(map[string]any{
