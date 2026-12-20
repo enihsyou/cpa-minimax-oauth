@@ -67,7 +67,6 @@ type tokenResponse struct {
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int64  `json:"expires_in"`
 	Error        string `json:"error"`
-	ErrorDesc    string `json:"error_description"`
 }
 
 type deviceCodeResponse struct {
@@ -350,7 +349,7 @@ func claimCheckin(ctx context.Context, st storage) (map[string]any, error) {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("checkin HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		return nil, fmt.Errorf("checkin HTTP %d", resp.StatusCode)
 	}
 	var out map[string]any
 	if errUnmarshal := json.Unmarshal(raw, &out); errUnmarshal != nil {
@@ -360,13 +359,6 @@ func claimCheckin(ctx context.Context, st storage) (map[string]any, error) {
 }
 
 // ---------------------------------------------------------------- 小工具
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}
 
 func firstNonEmpty(values ...string) string {
 	for _, v := range values {
@@ -409,29 +401,6 @@ func anthropicErrorType(status int) string {
 	}
 }
 
-// upstreamErrorMessage 从上游错误体里挖出可读信息（MiniMax 常见 {code,message} 或 base_resp）。
-func upstreamErrorMessage(body string) string {
-	var doc map[string]any
-	if json.Unmarshal([]byte(body), &doc) == nil {
-		for _, key := range []string{"message", "msg"} {
-			if v, ok := doc[key].(string); ok && v != "" {
-				return v
-			}
-		}
-		if e, ok := doc["error"].(map[string]any); ok {
-			if v, ok := e["message"].(string); ok && v != "" {
-				return v
-			}
-		}
-		if base, ok := doc["base_resp"].(map[string]any); ok {
-			if v, ok := base["status_msg"].(string); ok && v != "" {
-				return v
-			}
-		}
-	}
-	return truncate(body, 300)
-}
-
 // echoedModel 取出上游回显的 model 名。既能吃整份 JSON 响应，也能吃一行 SSE
 // （"data: {…}"）；[DONE]、event: 行、空行一律返回空串。
 func echoedModel(payload []byte) string {
@@ -451,21 +420,23 @@ func echoedModel(payload []byte) string {
 	return doc.Model
 }
 
-// modelFallbackMessage 报告 mavis 的静默回落：模型名它不认识时**不报错**，而是换成
-// MiniMax-M3 跑掉并照常计积分（实测 MiniMax-M9 / minimax-m3 小写 / 拼错的名字全部回落到 M3）。
-// 不拦的话面板写着 M2.7、实际给你跑 M3，上游改名当天就会踩中。
-func modelFallbackMessage(wanted, got string) string {
-	return fmt.Sprintf("requested model %q but upstream actually ran %q; mavis silently falls back on unknown model names", wanted, got)
+const modelMismatch = `{"error":{"type":"model_mismatch"}}`
+
+func rejection(req executorRequest, st storage, status int, headers http.Header, body string) *envelopeError {
+	detail, fields := rejectionDetails(req.Model, st, status, headers, body)
+	hostLog(req.HostCallbackID, "warn", "minimax upstream rejected request", fields)
+	return detail
 }
 
-// 日志保留诊断片段，先遮盖已知的 OAuth 密钥，再截断。
-func rejection(req executorRequest, st storage, status int, headers http.Header, body string) *envelopeError {
+// 网关可能回显账号和请求内容。日志和客户端只使用已知错误类型与数字诊断字段。
+func rejectionDetails(model string, st storage, status int, headers http.Header, body string) (*envelopeError, map[string]any) {
 	for _, secret := range []string{st.AccessToken, st.RefreshToken} {
 		if secret != "" {
-			body = strings.ReplaceAll(body, secret, "[REDACTED]")
+			model = strings.ReplaceAll(model, secret, "[REDACTED]")
 		}
 	}
 	var info struct {
+		Code  int
 		Error struct{ Type string }
 		Base  struct {
 			Status int `json:"status_code"`
@@ -505,7 +476,22 @@ func rejection(req executorRequest, st storage, status int, headers http.Header,
 			seconds = int(time.Until(until).Round(time.Second) / time.Second)
 		}
 	}
-	hostLog(req.HostCallbackID, "warn", "minimax upstream rejected request", map[string]any{"status": status, "model": req.Model, "body": truncate(body, 500)})
-	payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": anthropicErrorType(status), "message": fmt.Sprintf("minimax upstream status %d: %s", status, upstreamErrorMessage(body))}})
-	return &envelopeError{Code: code, HTTPStatus: status, RetryAfterSeconds: max(0, seconds), Message: string(payload)}
+	seconds = max(0, seconds)
+	business := info.Base.Status
+	if business == 0 {
+		business = info.Code
+	}
+	kind := info.Error.Type
+	switch kind {
+	case "authentication_error", "rate_limit_error", "invalid_request_error", "overloaded_error", "api_error", "permission_error", "billing_error", "not_found_error", "request_too_large", "timeout_error", "model_mismatch":
+	default:
+		kind = anthropicErrorType(status)
+	}
+	fields := map[string]any{"status": status, "model": model, "error_type": kind, "business_code": business, "retry_after_seconds": seconds}
+	message := fmt.Sprintf("minimax upstream status %d: %s", status, kind)
+	if business != 0 {
+		message += fmt.Sprintf(" (code %d)", business)
+	}
+	payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": anthropicErrorType(status), "message": message}})
+	return &envelopeError{Code: code, HTTPStatus: status, RetryAfterSeconds: seconds, Message: string(payload)}, fields
 }

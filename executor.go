@@ -97,7 +97,7 @@ func sendMessages(parent context.Context, req executorRequest, st storage, strea
 		return nil, transportError(err)
 	}
 	if got := echoedModel(body); got != "" && got != upstream {
-		return nil, rejection(req, st, 400, nil, modelFallbackMessage(upstream, got))
+		return nil, rejection(req, st, 400, nil, modelMismatch)
 	}
 	return executorResponse{Payload: body, Headers: http.Header{"Content-Type": {"application/json"}}}, nil
 }
@@ -159,7 +159,7 @@ func forwardLines(body io.Reader, req executorRequest, st storage, upstream stri
 					complete = true
 				case "message_start":
 					if got := firstNonEmpty(event.Message.Model, event.Model); got != "" && got != upstream {
-						return rejection(req, st, 400, nil, modelFallbackMessage(upstream, got))
+						return rejection(req, st, 400, nil, modelMismatch)
 					}
 				}
 				if bytes.Equal(data, []byte("[DONE]")) {
