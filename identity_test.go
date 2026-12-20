@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -50,13 +51,21 @@ func TestLoginIdentity(t *testing.T) {
 	if got := buildAuthData(storage{UID: "existing"}).Metadata["uid"]; got != "existing" {
 		t.Fatal("lost existing UID")
 	}
-	if auth.FileName != "minimax-123-alice-m-plan-build.json" || auth.ID != auth.FileName || auth.Label != "Alice (123) · M Plan Build" {
+	if !regexp.MustCompile(`^minimax-[a-f0-9]{16}\.json$`).MatchString(auth.FileName) || auth.ID != auth.FileName || auth.Label != "Alice" || auth.Attributes["account_email"] != "Alice" {
 		t.Fatalf("unexpected identity %s %s %s", auth.FileName, auth.ID, auth.Label)
 	}
 
+	cn, _ := loginIdentity("cn", membership{AccountID: "123", AccountName: "Bob"})
+	global, _ := loginIdentity("global", membership{AccountID: "123"})
+	if auth.FileName != cn || cn == global {
+		t.Fatal("filename must depend only on region and account ID")
+	}
+	if got := buildAuthData(storage{Label: "Alice (123) · M Plan Build"}); got.Attributes["account_email"] != "Alice" {
+		t.Fatal("legacy display name exposed account details")
+	}
 	user = `{"user_info":{"real_user_id":"456","user_name":"小明 / ../ A"}}`
 	plan = `{"statusInfo":{"code":1}}`
-	if got := login(); got.FileName != "minimax-456-小明-a.json" {
+	if got := login(); got.Label != "小明 / ../ A" || got.FileName == cn || strings.ContainsAny(got.FileName, "/小明") {
 		t.Fatalf("partial identity %s", got.FileName)
 	}
 	user = `{}`

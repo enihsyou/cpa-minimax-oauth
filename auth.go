@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,31 +16,17 @@ import (
 
 const refreshSkew = 5 * time.Minute
 
-var unsafeFileChars = regexp.MustCompile(`[^\p{L}\p{N}_-]+`)
+// 旧版标签包含账号 ID 和套餐，加载时仅提取昵称。
+var legacyLabel = regexp.MustCompile(`^(.+) \([0-9]+\)(?: · .+)?$`)
 
-func loginIdentity(m membership) (fileName, label string) {
+func loginIdentity(region string, m membership) (fileName, label string) {
 	id := m.AccountID
 	if id == "" {
-		// 取不到账号时仍允许登录，独立随机名避免覆盖其他凭证。
 		id = rand.Text()
 	}
-	name := strings.Join(strings.Fields(m.AccountName), " ")
-	plan := m.planName()
-	parts := []string{"minimax"}
-	for _, value := range []string{id, name, plan} {
-		part := unsafeFileChars.ReplaceAllString(strings.ToLower(value), "-")
-		if len(part) > 64 {
-			part = strings.ToValidUTF8(part[:64], "")
-		}
-		if part = strings.Trim(part, "-"); part != "" {
-			parts = append(parts, part)
-		}
-	}
-	label = firstNonEmpty(name, "MiniMax") + " (" + id + ")"
-	if plan != "" {
-		label += " · " + plan
-	}
-	return strings.Join(parts, "-") + ".json", label
+	// 同一站点的账号改名或换套餐后仍使用原文件名。
+	sum := sha256.Sum256([]byte(region + "\x00" + id))
+	return "minimax-" + hex.EncodeToString(sum[:8]) + ".json", strings.Join(strings.Fields(m.AccountName), " ")
 }
 
 // decodeStorage 解析凭证。宿主在 auth.parse / auth.refresh / executor 里
@@ -101,7 +88,8 @@ func buildAuthData(st storage) authData {
 	if strings.EqualFold(st.Region, "global") {
 		portal = portalGlobal
 	}
-	label := firstNonEmpty(st.Label, "MiniMax")
+	name := legacyLabel.ReplaceAllString(st.Label, "$1")
+	label := firstNonEmpty(name, "MiniMax")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
 	auth := authData{
 		Provider:    providerKey,
@@ -131,6 +119,11 @@ func buildAuthData(st storage) authData {
 	// 签到用的 UID 与会员接口返回的 realUserID 用途不同。
 	if st.UID != "" {
 		auth.Metadata["uid"] = st.UID
+	}
+	// OMC 只从 CPA 的 email、project_id 和文件名选择账号标题。
+	// 仅提供运行时展示别名，不把用户名写入凭证的 email 字段。
+	if name != "" && name != "MiniMax" {
+		auth.Attributes["account_email"] = name
 	}
 	return auth
 }
@@ -303,7 +296,7 @@ func handleAuthLoginPoll(ctx context.Context, request []byte) (any, error) {
 	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	m, _ := fetchMembership(lookup, st)
-	fileName, label := loginIdentity(m)
+	fileName, label := loginIdentity(st.Region, m)
 	st.Label = label
 	auth := buildAuthData(st)
 	auth.ID, auth.FileName = fileName, fileName
