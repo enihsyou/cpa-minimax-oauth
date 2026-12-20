@@ -36,3 +36,7 @@ git push origin refs/tags/v0.7.0
 ```
 
 工作流先运行静态检查和竞态测试，再构建五个平台的动态库，逐包检查文件名、内容、系统和架构。全部通过后才创建 Release，附带自动生成的更新说明、五个 ZIP 和一份 `checksums.txt`。发布使用 GitHub 自带的 `GITHUB_TOKEN`，仅发布任务需要仓库内容写权限。
+
+## Token 计数
+
+CPA 将客户端的 `/v1/messages/count_tokens` 请求交给插件。插件参考 MiniMax Code 0.8.8 的本地估算方式，使用 `o200k_base` 对消息、系统提示、思考内容、工具定义、调用参数和结果计数，每条消息另计 4 个 Token，图片和视频每项按 4,800 个 Token 估算。计数在本地完成，不发起推理。实际计费和用量统计仍以 MiniMax 返回的 `usage` 为准。

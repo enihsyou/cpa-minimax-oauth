@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -209,59 +208,4 @@ func streamUpstream(authID, streamID, callbackID, region, token string, payload 
 			return
 		}
 	}
-}
-
-// handleExecutorCountTokens 用粗略估算，mavis 网关没有 count_tokens 端点。
-func handleExecutorCountTokens(request []byte) (any, error) {
-	var req executorRequest
-	if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
-		return nil, errUnmarshal
-	}
-	var body struct {
-		System   any `json:"system"`
-		Messages []struct {
-			Content any `json:"content"`
-		} `json:"messages"`
-	}
-	_ = json.Unmarshal(req.Payload, &body)
-	total := 0
-	if body.System != nil {
-		total += estimateTokens(flatten(body.System))
-	}
-	for _, msg := range body.Messages {
-		total += estimateTokens(flatten(msg.Content))
-	}
-	if total == 0 {
-		total = 1
-	}
-	payload, _ := json.Marshal(map[string]any{"input_tokens": total})
-	return executorResponse{Payload: payload, Headers: map[string][]string{"Content-Type": {"application/json"}}}, nil
-}
-
-func flatten(v any) string {
-	switch typed := v.(type) {
-	case string:
-		return typed
-	case []any:
-		out := ""
-		for _, item := range typed {
-			out += flatten(item)
-		}
-		return out
-	case map[string]any:
-		if text, ok := typed["text"].(string); ok {
-			return text
-		}
-		return ""
-	default:
-		return ""
-	}
-}
-
-func estimateTokens(text string) int {
-	if text == "" {
-		return 0
-	}
-	// 中文按字、英文按 4 字符一个 token 粗算，取折中值。
-	return len([]rune(text))/2 + 1
 }
