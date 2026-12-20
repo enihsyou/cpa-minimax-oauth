@@ -51,14 +51,14 @@ func TestLoginIdentity(t *testing.T) {
 	if got := buildAuthData(storage{UID: "existing"}).Metadata["uid"]; got != "existing" {
 		t.Fatal("lost existing UID")
 	}
-	if !regexp.MustCompile(`^minimax-[a-f0-9]{16}\.json$`).MatchString(auth.FileName) || auth.ID != auth.FileName || auth.Label != "Alice" || auth.Attributes["account_email"] != "Alice" {
+	if !regexp.MustCompile(`^minimax-[a-f0-9]{16}-m-plan-build\.json$`).MatchString(auth.FileName) || auth.ID != auth.FileName || auth.Label != "Alice" || auth.Attributes["account_email"] != "Alice" {
 		t.Fatalf("unexpected identity %s %s %s", auth.FileName, auth.ID, auth.Label)
 	}
 
 	cn, _ := loginIdentity("cn", membership{AccountID: "123", AccountName: "Bob"})
 	global, _ := loginIdentity("global", membership{AccountID: "123"})
-	if auth.FileName != cn || cn == global {
-		t.Fatal("filename must depend only on region and account ID")
+	if strings.Replace(auth.FileName, "-m-plan-build", "", 1) != cn || cn == global {
+		t.Fatal("fingerprint must depend only on region and account ID")
 	}
 	if got := buildAuthData(storage{Label: "Alice (123) · M Plan Build"}); got.Attributes["account_email"] != "Alice" {
 		t.Fatal("legacy display name exposed account details")

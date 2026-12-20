@@ -19,14 +19,20 @@ const refreshSkew = 5 * time.Minute
 // 旧版标签包含账号 ID 和套餐，加载时仅提取昵称。
 var legacyLabel = regexp.MustCompile(`^(.+) \([0-9]+\)(?: · .+)?$`)
 
+var planSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+
 func loginIdentity(region string, m membership) (fileName, label string) {
 	id := m.AccountID
 	if id == "" {
 		id = rand.Text()
 	}
-	// 同一站点的账号改名或换套餐后仍使用原文件名。
+	// 指纹用于区分账号，套餐后缀只反映登录时的档位。
 	sum := sha256.Sum256([]byte(region + "\x00" + id))
-	return "minimax-" + hex.EncodeToString(sum[:8]) + ".json", strings.Join(strings.Fields(m.AccountName), " ")
+	base := "minimax-" + hex.EncodeToString(sum[:8])
+	if plan := strings.Trim(planSeparator.ReplaceAllString(strings.ToLower(m.planName()), "-"), "-"); plan != "" {
+		base += "-" + plan
+	}
+	return base + ".json", strings.Join(strings.Fields(m.AccountName), " ")
 }
 
 // decodeStorage 解析凭证。宿主在 auth.parse / auth.refresh / executor 里
