@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "MiniMax-M4"
+EXCLUSIVE = "Catalog-Only"
 
 
 class MiniMax(BaseHTTPRequestHandler):
@@ -35,6 +36,15 @@ class MiniMax(BaseHTTPRequestHandler):
         path = url.path
         self.calls.append(path)
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if path.endswith("/models"):
+            if self.server.fallback:
+                return self.reply({}, 503)
+            models = {
+                MODEL: {}, EXCLUSIVE: {},
+                "Disabled-Model": {"enabled": False},
+                "Nontext-Model": {"modalities": {"output": ["video"]}},
+            }
+            return self.reply({"providers": [{"providerId": "minimax", "config": {"models": models}}]})
         if path.endswith("/messages"):
             token = self.headers.get("Authorization")
             if token not in ("Bearer fake", "Bearer renewed"):
@@ -52,6 +62,8 @@ class MiniMax(BaseHTTPRequestHandler):
             if b"invalid" in data:
                 return self.reply({"error": {"message": "bad input"}}, 400)
             msg = {"model": MODEL, "role": "assistant", "id": "msg_test", "type": "message", "content": []}
+            if b"fallback-model" in data:
+                msg["model"] = "Unexpected-Model"
             if json.loads(data).get("stream"):
                 start = json.dumps({"type": "message_start", "message": msg})
                 return self.reply(
@@ -115,7 +127,7 @@ def build(work):
     )
 
 
-def exercise(port, admin, key, log):
+def exercise(port, admin, key, log, fallback):
     def request(path, body=None, expected=200):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         headers = {
@@ -140,13 +152,19 @@ def exercise(port, admin, key, log):
     for _ in range(100):
         try:
             files = management("credentials")["files"]
-            if files and MODEL.encode() in request("/v1/models"):
+            ids = {m["id"] for m in json.loads(request("/v1/models"))["data"]}
+            if files and MODEL in ids and (fallback or EXCLUSIVE in ids):
                 break
         except ConnectionRefusedError:
             pass
         time.sleep(0.1)
     else:
         raise RuntimeError("CPA credentials or models not ready")
+    assert any(p.endswith("/models") for p in MiniMax.calls)
+    if fallback:
+        assert "MiniMax-M3" in ids and EXCLUSIVE not in ids, ids
+        return
+    assert not {"Disabled-Model", "Nontext-Model"} & ids, ids
     (plugin,) = management("plugins")["plugins"]
     assert plugin["id"] == "cpa-minimax-oauth" and plugin["effective_enabled"]
     assert plugin["metadata"]["name"] == "MiniMax OAuth"
@@ -156,7 +174,6 @@ def exercise(port, admin, key, log):
     quota = management("plugins/cpa-minimax-oauth/quota?auth_index=" + files[0]["auth_index"])
     bucket = quota["groups"][0]["buckets"][0]
     assert bucket["remainingFraction"] == 0.6 and "12 积分" in bucket["description"]
-    assert any(p.endswith("/models") for p in MiniMax.calls)
 
     def message(text, stream=False, status=200, suffix=""):
         body = json.dumps(
@@ -176,6 +193,7 @@ def exercise(port, admin, key, log):
         MiniMax.disconnected.clear()
         message("cancel", stream)
         message("invalid", stream, 400)
+        message("fallback-model", stream, 400)
     assert json.loads(message("hello"))["content"][0]["text"] == "ok"
     assert b"message_stop" in message("hello", True)
     assert json.loads(message("refresh"))["id"] == "msg_test"
@@ -240,7 +258,7 @@ plugins:
             stderr=subprocess.STDOUT,
         )
         try:
-            exercise(port, admin, key, log)
+            exercise(port, admin, key, log, proxy.fallback)
         except Exception:
             print(MiniMax.calls, log.read_text()[-1800:])
             raise
@@ -255,8 +273,11 @@ if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2:
         sys.exit("Usage: python3 scripts/integration.py /path/to/cli-proxy-api")
     (ROOT / "dist").mkdir(exist_ok=True)
-    with (
-        tempfile.TemporaryDirectory(dir=ROOT / "dist") as tmp,
-        ThreadingHTTPServer(("127.0.0.1", 0), MiniMax) as server,
-    ):
-        main(Path(sys.argv[1]).resolve(), Path(tmp), server)
+    for fallback in (True, False):
+        MiniMax.calls.clear()
+        with (
+            tempfile.TemporaryDirectory(prefix=".integration-", dir=ROOT / "dist") as tmp,
+            ThreadingHTTPServer(("127.0.0.1", 0), MiniMax) as server,
+        ):
+            server.fallback = fallback
+            main(Path(sys.argv[1]).resolve(), Path(tmp), server)

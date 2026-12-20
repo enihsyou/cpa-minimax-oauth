@@ -34,3 +34,22 @@ func TestStreamFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamStartValidation(t *testing.T) {
+	const start = "event: message_start\r\n: comment\r\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"M4\"}}\r\n\r\n"
+	const end = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	for _, want := range []string{"M4", "Other"} {
+		var emitted strings.Builder
+		failure := forwardLines(strings.NewReader(start+end), executorRequest{}, storage{}, want, func(line []byte) error {
+			_, err := emitted.Write(line)
+			return err
+		})
+		if want == "M4" {
+			if failure != nil || emitted.String() != start+end {
+				t.Fatalf("unexpected stream: %q, %+v", emitted.String(), failure)
+			}
+		} else if failure == nil || failure.HTTPStatus != 400 || emitted.Len() != 0 {
+			t.Fatalf("model mismatch emitted %q, %+v", emitted.String(), failure)
+		}
+	}
+}

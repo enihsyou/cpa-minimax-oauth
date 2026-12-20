@@ -112,18 +112,33 @@ func transportError(err error) *envelopeError {
 
 // CPA 的 Anthropic 转换器按行接收 data:，不能整帧发送。
 func forwardStream(body io.Reader, req executorRequest, st storage, upstream string) *envelopeError {
+	return forwardLines(body, req, st, upstream, func(line []byte) error {
+		_, err := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line})
+		return err
+	})
+}
+
+func forwardLines(body io.Reader, req executorRequest, st storage, upstream string, emit func([]byte) error) *envelopeError {
 	reader := bufio.NewReaderSize(body, 64<<10)
+	var pending [][]byte
 	complete := false
 	errorEvent := false
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
-			if len(bytes.TrimSpace(line)) == 0 {
+			blank := len(bytes.TrimSpace(line)) == 0
+			if blank {
 				errorEvent = false
 			}
 			// 在错误正文到达之前不能先发 event 行，否则宿主会提前提交 HTTP 200。
 			if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
-				errorEvent = string(bytes.TrimSpace(name)) == "error"
+				kind := string(bytes.TrimSpace(name))
+				errorEvent = kind == "error"
+				// 首行就会让宿主提交 HTTP 200，先校验 message_start 的模型。
+				if kind == "message_start" {
+					pending = append(pending, line)
+					continue
+				}
 				if errorEvent {
 					continue
 				}
@@ -150,8 +165,17 @@ func forwardStream(body io.Reader, req executorRequest, st storage, upstream str
 				if bytes.Equal(data, []byte("[DONE]")) {
 					complete = true
 				}
+			} else if len(pending) > 0 && !blank {
+				pending = append(pending, line)
+				continue
 			}
-			if _, emitErr := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line}); emitErr != nil {
+			for _, held := range pending {
+				if err := emit(held); err != nil {
+					return &envelopeError{Code: "connection_lifecycle", Message: err.Error()}
+				}
+			}
+			pending = nil
+			if emitErr := emit(line); emitErr != nil {
 				return &envelopeError{Code: "connection_lifecycle", Message: emitErr.Error()}
 			}
 		}
