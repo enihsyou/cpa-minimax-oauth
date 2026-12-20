@@ -8,6 +8,18 @@ bash scripts/build.sh --package
 
 打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../models.go)，套餐查询见 [subscription.go](../subscription.go)，签到调度见 [checkin.go](../checkin.go)。[testharness](../testharness/) 仅离线检查动态库加载和注册，不读取本机凭证。网络请求通过 CPA 的 HTTP 回调执行，联调需要真实 CPA 宿主。
 
+## 隔离集成测试
+
+准备好 [CLIProxyAPI v8.1.32](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.32) 的可执行文件后，在 macOS 或 Linux 上运行以下命令。
+
+```bash
+python3 scripts/integration.py /path/to/cli-proxy-api
+```
+
+测试启动独立的 CPA 进程，在 `dist/` 下临时创建配置、模拟凭证和动态库。Go 构建覆盖文件将测试版插件的 MiniMax 地址指向保留域名，由 CPA 的本地 HTTP 代理模拟上游。测试检查模型目录、额度、签到日志、Token 计数、普通和流式推理、客户端断开、认证过期续期及 400、429 响应。运行约需 20 秒，主要是在等签到定时器。
+
+CI 和 Release 都会从[固定的 CPA 提交](../.github/actions/integration/action.yml)构建宿主并运行这组测试。升级测试基线时同步更新提交和本文的版本号。发布包单独构建，使用真实的 MiniMax 地址。
+
 ## 凭证显示
 
 新登录使用站点和账号 ID 的 SHA-256 前 16 个十六进制字符作为账号指纹，再附上登录时的套餐，例如 `minimax-0123456789abcdef-m-plan-build.json`。改昵称不会改变文件名，切换套餐后重新登录会保留指纹并更新后缀。查询不到账号 ID 时使用随机值。短指纹会让同一账号的记录可以相互关联，请勿把它当作匿名化保证。

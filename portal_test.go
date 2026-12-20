@@ -101,3 +101,26 @@ func TestForeignCredentialHasNoMiniMaxModels(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationContract(t *testing.T) {
+	defer stopCheckinScheduler()
+	raw, err := handleMethod(methodPluginRegister, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rpc struct {
+		OK     bool         `json:"ok"`
+		Result registration `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &rpc); err != nil {
+		t.Fatal(err)
+	}
+	r := rpc.Result
+	if !rpc.OK || r.SchemaVersion != 11 || r.Metadata.Name != "cpa-minimax-oauth" {
+		t.Fatalf("unexpected registration: ok=%v schema=%d name=%s", rpc.OK, r.SchemaVersion, r.Metadata.Name)
+	}
+	c := r.Capabilities
+	if !c.AuthProvider || !c.ModelProvider || !c.QuotaProvider || !c.Executor || c.ExecutorModelScope != "both" {
+		t.Fatalf("unexpected capabilities: %+v", c)
+	}
+}

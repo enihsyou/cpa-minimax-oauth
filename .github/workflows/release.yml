@@ -37,6 +37,7 @@ jobs:
           go-version: stable
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - uses: ./.github/actions/integration
 
   build:
     needs: prepare

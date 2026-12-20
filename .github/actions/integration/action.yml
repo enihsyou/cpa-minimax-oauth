@@ -1,0 +1,16 @@
+name: CPA integration
+description: Build a pinned CPA host and run it with disposable credentials and a simulated upstream
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: router-for-me/CLIProxyAPI
+        ref: bdfbde680ea9ab11d8d8565cf4dc451234caea05 # v8.1.32
+        path: dist/cpa
+        persist-credentials: false
+    - shell: bash
+      working-directory: dist/cpa
+      run: go build -o ../cli-proxy-api ./cmd/server
+    - shell: bash
+      run: python3 scripts/integration.py dist/cli-proxy-api

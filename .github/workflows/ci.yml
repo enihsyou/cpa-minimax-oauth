@@ -38,3 +38,5 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go build -o /tmp/plugtest ./testharness
+      - uses: ./.github/actions/integration
+        if: runner.os == 'Linux'
