@@ -28,7 +28,7 @@ func TestAccountQuota(t *testing.T) {
 		name, member, credits, wantPlan string
 		wantCredits                     bool
 	}{
-		{"both", mplan, complete, "M Plan Build · 2030-01-01 到期", true},
+		{"both", mplan, complete, "M Plan Build", true},
 		{"truncated credits", token, partial, "Token Plan Max", false},
 		{"membership failure", failed, complete, "", true},
 		{"both failed", failed, failed, "", false},
@@ -152,6 +152,9 @@ func TestAccountQuota(t *testing.T) {
 				b := got.Groups[0].Buckets
 				if len(b) != 2 || b[0].Window != "5h" || b[0].RemainingFraction != .99 || b[1].Window != "weekly" || b[1].RemainingFraction != .81 {
 					t.Fatalf("windows: %s", raw)
+				}
+				if strings.Contains(b[1].Description, "套餐到期 2030-01-01") != (tc.name == "both") {
+					t.Fatalf("unexpected expiry: %s", raw)
 				}
 				for i, d := range []time.Duration{time.Hour, 24 * time.Hour} {
 					reset, e := time.Parse(time.RFC3339, b[i].ResetTime)

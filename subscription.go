@@ -186,13 +186,6 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		return out, nil
 	}
 	out.Subscription = &quotaSubscription{Plan: m.planName(), TierName: m.Tier, TierID: m.Combo}
-	if m.Expires > 0 {
-		expiry := time.UnixMilli(m.Expires)
-		if m.Expires < 1e12 {
-			expiry = time.Unix(m.Expires, 0)
-		}
-		out.Subscription.Plan += " · " + expiry.In(beijing).Format(time.DateOnly) + " 到期"
-	}
 	if m.Group == "" {
 		return out, errors.New("missing subscription group")
 	}
@@ -230,6 +223,13 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		}
 		buckets := planBuckets(model, now)
 		if len(buckets) > 0 {
+			if m.Expires > 0 {
+				expiry := time.UnixMilli(m.Expires)
+				if m.Expires < 1e12 {
+					expiry = time.Unix(m.Expires, 0)
+				}
+				buckets[len(buckets)-1].Description += "，套餐到期 " + expiry.In(beijing).Format(time.DateOnly)
+			}
 			out.Groups = []quotaGroup{{DisplayName: out.Subscription.Plan, Buckets: buckets}}
 			return out, nil
 		}
