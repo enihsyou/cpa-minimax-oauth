@@ -1,25 +1,20 @@
 package main
 
-import (
-	"bytes"
-	"encoding/json"
-)
+import "encoding/json"
 
 type modelSpec struct {
-	ID       string
-	Upstream string
-	Display  string
-	Context  int64
-	MaxOut   int64
+	ID      string
+	Display string
+	Context int64
+	MaxOut  int64
 }
 
-// 客户端使用 API 模型 ID，OAuth 请求仍使用 mavis 识别的名称。
-// 账号目录不可用时，只公布已确认支持 MiniMax Code OAuth 的模型。
+// 账号目录不可用或尚未加载凭证时使用的兜底模型列表。
 var modelSpecs = []modelSpec{
-	{ID: "MiniMax-M4", Upstream: "MiniMax-M4", Display: "MiniMax M4", Context: 1000000, MaxOut: 262144},
-	{ID: "DeepSeek-V4.1-Flash-1217", Upstream: "DeepSeek-Flash", Display: "DeepSeek Flash", Context: 1000000, MaxOut: 393216},
-	{ID: "MiniMax-M3.1-Flash", Upstream: "MiniMax-M3.1-Flash", Display: "MiniMax M3.1 Flash", Context: 1000000, MaxOut: 512000},
-	{ID: "MiniMax-M3", Upstream: "MiniMax-M3", Display: "MiniMax M3", Context: 1000000, MaxOut: 512000},
+	{ID: "MiniMax-M4", Display: "M4", Context: 1000000, MaxOut: 262144},
+	{ID: "DeepSeek-Flash", Display: "DeepSeek-Flash", Context: 1000000, MaxOut: 393216},
+	{ID: "MiniMax-M3.1-Flash", Display: "M3.1-Flash", Context: 1000000, MaxOut: 512000},
+	{ID: "MiniMax-M3", Display: "M3", Context: 1000000, MaxOut: 512000},
 }
 
 func pluginModels() []modelInfo {
@@ -37,7 +32,7 @@ func (spec modelSpec) info() modelInfo {
 		OwnedBy:                    providerKey,
 		Type:                       "chat",
 		DisplayName:                spec.Display,
-		Name:                       spec.Upstream,
+		Name:                       spec.ID,
 		ContextLength:              spec.Context,
 		MaxCompletionTokens:        spec.MaxOut,
 		InputTokenLimit:            spec.Context,
@@ -47,80 +42,15 @@ func (spec modelSpec) info() modelInfo {
 	}
 }
 
-func upstreamModel(id string) string {
-	for _, spec := range modelSpecs {
-		if spec.ID == id {
-			return spec.Upstream
-		}
-	}
-	// 已经是上游名（或未知）就原样透传。
-	return id
-}
-
-// upstreamForPayload 返回这次请求实际会发给 mavis 的模型名（与 rewriteModel 同一套规则）。
-func upstreamForPayload(payload []byte, requested string) string {
-	model := requested
+// requestedModel 返回本次请求实际发给上游的模型名，用于校验上游未静默切换模型。
+func requestedModel(payload []byte, fallback string) string {
 	if len(payload) > 0 {
 		var body struct {
 			Model string `json:"model"`
 		}
 		if json.Unmarshal(payload, &body) == nil && body.Model != "" {
-			model = body.Model
+			return body.Model
 		}
 	}
-	return upstreamModel(model)
-}
-
-// rewriteModel 把客户端 id 换成上游 model 名。
-func rewriteModel(payload []byte, requested string) []byte {
-	if len(payload) == 0 {
-		return payload
-	}
-	var body map[string]any
-	if errUnmarshal := json.Unmarshal(payload, &body); errUnmarshal != nil {
-		return payload
-	}
-	body["model"] = upstreamForPayload(payload, requested)
-	out, errMarshal := json.Marshal(body)
-	if errMarshal != nil {
-		return payload
-	}
-	return out
-}
-
-// restoreModelJSON 把上游回显的 model 名改回客户端 id。
-func restoreModelJSON(body []byte, clientModel string) []byte {
-	if clientModel == "" || len(body) == 0 {
-		return body
-	}
-	var doc map[string]any
-	if errUnmarshal := json.Unmarshal(body, &doc); errUnmarshal != nil {
-		return body
-	}
-	if _, ok := doc["model"]; !ok {
-		return body
-	}
-	doc["model"] = clientModel
-	out, errMarshal := json.Marshal(doc)
-	if errMarshal != nil {
-		return body
-	}
-	return out
-}
-
-// restoreModelChunk 处理流式帧：只在整段匹配出现时替换，避免把 JSON 改坏。
-func restoreModelChunk(chunk []byte, clientModel string) []byte {
-	if clientModel == "" || len(chunk) == 0 {
-		return chunk
-	}
-	upstream := upstreamModel(clientModel)
-	if upstream == clientModel {
-		return chunk
-	}
-	from := []byte(`"model":"` + upstream + `"`)
-	if !bytes.Contains(chunk, from) {
-		return chunk
-	}
-	to := []byte(`"model":"` + clientModel + `"`)
-	return bytes.ReplaceAll(chunk, from, to)
+	return fallback
 }

@@ -20,7 +20,7 @@ custom_provider:
         thinking:
           effortOptions: [default, low, medium, high, xhigh, max]
           defaultEffort: default
-      DeepSeek-V4.1-Flash-1217:
+      DeepSeek-Flash:
         contextWindowOptions: [400000, 1000000]
         contextWindowOptionHints: {"1000000": higher_usage}
         limit: {context: 400000, output: 393216}

@@ -75,8 +75,8 @@ func sendMessages(parent context.Context, req executorRequest, st storage, strea
 		return nil, transportError(err)
 	}
 	defer inference.release(req.AuthID)
-	upstream := upstreamForPayload(req.Payload, req.Model)
-	r, err := newMessagesRequest(ctx, st.Region, st.AccessToken, rewriteModel(req.Payload, req.Model))
+	upstream := requestedModel(req.Payload, req.Model)
+	r, err := newMessagesRequest(ctx, st.Region, st.AccessToken, req.Payload)
 	if err != nil {
 		return nil, transportError(err)
 	}
@@ -99,7 +99,7 @@ func sendMessages(parent context.Context, req executorRequest, st storage, strea
 	if got := echoedModel(body); got != "" && got != upstream {
 		return nil, rejection(req, st, 400, nil, modelFallbackMessage(upstream, got))
 	}
-	return executorResponse{Payload: restoreModelJSON(body, req.Model), Headers: http.Header{"Content-Type": {"application/json"}}}, nil
+	return executorResponse{Payload: body, Headers: http.Header{"Content-Type": {"application/json"}}}, nil
 }
 
 func transportError(err error) *envelopeError {
@@ -148,7 +148,7 @@ func forwardStream(body io.Reader, req executorRequest, st storage, upstream str
 					complete = true
 				}
 			}
-			if _, emitErr := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: restoreModelChunk(line, req.Model)}); emitErr != nil {
+			if _, emitErr := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line}); emitErr != nil {
 				return &envelopeError{Code: "connection_lifecycle", Message: emitErr.Error()}
 			}
 		}

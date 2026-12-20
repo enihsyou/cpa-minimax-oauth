@@ -40,16 +40,9 @@ func (c catalogConfig) chatModels() []modelInfo {
 		if slices.ContainsFunc([]string{"image", "video", "speech", "music", "audio", "hailuo", "embed", "rerank", "tts"}, func(kind string) bool { return strings.Contains(strings.ToLower(id), kind) }) {
 			continue
 		}
-		spec := modelSpec{ID: id, Upstream: id, Display: firstNonEmpty(m.Name, id), Context: m.Limit.Context, MaxOut: m.Limit.Output}
+		spec := modelSpec{ID: id, Display: firstNonEmpty(m.Name, id), Context: m.Limit.Context, MaxOut: m.Limit.Output}
 		for _, window := range m.Windows {
 			spec.Context = max(spec.Context, window)
-		}
-		// 目录的 limit 是默认窗口和输出设置，已验证的最大值与 API 别名另行维护。
-		for _, known := range modelSpecs {
-			if known.Upstream == id || known.ID == id {
-				spec = known
-				break
-			}
 		}
 		info := spec.info()
 		info.SupportedInputModalities = m.Modalities.Input

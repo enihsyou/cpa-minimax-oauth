@@ -39,8 +39,8 @@ CPA 加载凭证时，插件向 MiniMax Code 查询该账号的聊天模型、�
 | 客户端模型 ID | 原版别名 | 上下文 | 最大输出 |
 | --- | --- | ---: | ---: |
 | `MiniMax-M4` | — | 1,000,000 | 262,144 |
-| `DeepSeek-V4.1-Flash-1217` | — | 1,000,000 | 393,216 |
+| `DeepSeek-Flash` | — | 1,000,000 | 393,216 |
 | `MiniMax-M3.1-Flash` | `mm-m3.1-flash` | 1,000,000 | 512,000 |
 | `MiniMax-M3` | `mm-m3` | 1,000,000 | 512,000 |
 
-插件把 `DeepSeek-V4.1-Flash-1217` 映射为 MiniMax Code 使用的 `DeepSeek-Flash`。如果上游返回了其他模型，插件会拒绝响应，并在日志中记录 `upstream switched model`，避免默默使用替代模型。
+插件直接沿用 MiniMax Code 目录返回的模型 ID、显示名与参数，不做硬编码改名。如果上游返回了其他模型，插件会拒绝响应，并在日志中记录 `upstream switched model`，避免默默使用替代模型。
