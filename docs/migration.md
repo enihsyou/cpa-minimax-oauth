@@ -1,0 +1,39 @@
+# 从已有渠道迁移
+
+本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
+
+**以下插件请与本插件择一启用。**
+
+- 原版 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code) 和 [omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 都注册了 `minimax-code` 登录入口。实测 `omc-free-tier` v0.16.0 设置 `disabled_providers: [minimax-code]` 后仍会注册国内站和国际站入口。
+- [cpa-minimax](https://github.com/dillonzq/cpa-minimax) 使用相同的 `minimax` 凭证类型。模型前缀无法区分登录入口或凭证类型。
+
+迁移前备份 CPA 配置、动态库和凭证。停用旧插件后即可保留它供回退。如果准备卸载，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。
+
+- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置，删除旧的 `region` 配置。已登录的账号沿用凭证里的站点。已有的 `minimax` 凭证可直接使用。手动签到脚本请改用[新的管理地址](development.md#管理接口)。
+- **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按[模型表](clients.md#模型)更新。
+- **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
+- **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
+
+如果迁移后缺少模型，请对照 MiniMax Code 的账号目录，并检查 CPA 的 `oauth.excluded-models.minimax` 是否排除了目标模型。
+
+重新启用插件后，用下面的命令检查实际加载的版本。返回的 `version` 应与构建脚本打印的版本一致，`checkin.auto_checkin` 应与配置一致。
+
+```bash
+curl -fsS -H "Authorization: Bearer $CPA_MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/plugins/cpa-minimax-oauth/status
+```
+
+最后回到[快速上手](../README.md#验证请求)，确认请求由预期的凭证处理。
+
+## 与原版的区别
+
+对照的是[原版 v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225)。设备码登录、OAuth 续期、Anthropic Messages 转发和每日签到均沿用原作者的实现。
+
+| 功能 | 原版 v0.6.1 | 本 Fork |
+| --- | --- | --- |
+| 额度 | 签到积分 | 显示套餐档位、到期日、5 小时和周额度及免费和付费积分 |
+| 模型 | 支持到 M3.1 Flash | 按账号发现新模型和思考强度，内置 M4、DeepSeek Flash 等模型的映射 |
+| 客户端模型名 | `mm-*` 别名 | 与订阅 API Key 渠道一致，见[模型表](clients.md#模型) |
+| OAuth 入口与凭证 | Provider 为 `minimax-code`，默认文件名难以区分账号 | 国内站和国际站分别登录，凭证 Provider 为 `minimax`，新文件名可包含账号和套餐 |
+| 自动签到 | 默认运行 | 可开关、可设置每日签到时间，单个账号出错时只重试该账号 |
+| 手动签到 | 可从匿名控制台触发 | 仅允许通过管理密钥触发 |
+| 续期失败处理 | 根据上游错误判断是否需要登录 | 限制 OAuth 请求耗时，避免把代理错误页误判为凭证失效 |
