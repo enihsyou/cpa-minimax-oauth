@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -15,6 +16,29 @@ import (
 // ---------------------------------------------------------------- quota
 
 var showCreditDetails atomic.Bool
+var weeklyCooldown atomic.Bool
+var weeklyResets sync.Map // CPA AuthID -> time.Time
+
+func weeklyLimitError(authID string) *envelopeError {
+	if !weeklyCooldown.Load() {
+		return nil
+	}
+	reset, ok := weeklyResets.Load(authID)
+	if !ok {
+		return nil
+	}
+	seconds := int(math.Ceil(time.Until(reset.(time.Time)).Seconds()))
+	if seconds <= 0 {
+		weeklyResets.CompareAndDelete(authID, reset)
+		return nil
+	}
+	// 不设置 credential_scoped，CPA 只冷却当前请求的模型。
+	return &envelopeError{
+		Code: "force_cooldown", HTTPStatus: http.StatusTooManyRequests,
+		RetryAfterSeconds: seconds,
+		Message:           "MiniMax weekly quota exhausted; cooldown-on-weekly-limit is enabled",
+	}
+}
 
 type quotaDescribeResponse struct {
 	SupportedProviders []string `json:"supported_providers,omitempty"`
@@ -59,9 +83,11 @@ type quotaSubscription struct {
 }
 
 type quotaFetchResponse struct {
-	Subscription *quotaSubscription `json:"subscription,omitempty"`
-	Summary      []quotaMetric      `json:"summary,omitempty"`
-	Groups       []quotaGroup       `json:"groups,omitempty"`
+	weeklyReset   time.Time
+	weeklyChecked bool
+	Subscription  *quotaSubscription `json:"subscription,omitempty"`
+	Summary       []quotaMetric      `json:"summary,omitempty"`
+	Groups        []quotaGroup       `json:"groups,omitempty"`
 }
 
 func handleQuotaDescribe() (any, error) {
@@ -81,7 +107,15 @@ func handleQuotaFetch(ctx context.Context, request []byte) (any, error) {
 	if errStorage != nil {
 		return nil, errStorage
 	}
-	return fetchQuota(ctx, st)
+	out, err := fetchQuota(ctx, st)
+	if weeklyCooldown.Load() && req.AuthID != "" && err == nil {
+		if out.weeklyReset.After(time.Now()) {
+			weeklyResets.Store(req.AuthID, out.weeklyReset)
+		} else if out.weeklyChecked {
+			weeklyResets.Delete(req.AuthID)
+		}
+	}
+	return out, err
 }
 
 type creditTotals struct {

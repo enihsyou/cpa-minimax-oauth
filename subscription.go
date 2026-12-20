@@ -182,6 +182,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		}
 	}
 	if !m.Subscribed {
+		out.weeklyChecked = true
 		return out, nil
 	}
 	out.Subscription = &quotaSubscription{Plan: m.planName(), TierName: m.Tier, TierID: m.Combo}
@@ -215,7 +216,19 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		if !strings.EqualFold(id, "general") {
 			continue
 		}
-		buckets := planBuckets(model, time.Now())
+		now := time.Now()
+		// 百分比可能经舍入变成零，只接受上游明确的用尽状态。
+		switch model["current_weekly_status"] {
+		case float64(1), float64(3):
+			out.weeklyChecked = true
+		case float64(2):
+			if end, ok := model["weekly_end_time"].(float64); ok && end > 0 {
+				out.weeklyReset = time.UnixMilli(int64(end))
+			} else if ms, ok := model["weekly_remains_time"].(float64); ok && ms > 0 {
+				out.weeklyReset = now.Add(time.Duration(ms) * time.Millisecond)
+			}
+		}
+		buckets := planBuckets(model, now)
 		if len(buckets) > 0 {
 			out.Groups = []quotaGroup{{DisplayName: out.Subscription.Plan, Buckets: buckets}}
 			return out, nil

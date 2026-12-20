@@ -21,11 +21,7 @@ const streamTimeout = 30 * time.Minute
 // 真过期 → mavis 回 401 → 宿主先 auth.refresh 再重试这条请求；
 // 网络不通 → 传输层错误，不属于 unauthorized，走退避、能自动恢复。
 
-func handleExecutorExecute(ctx context.Context, request []byte) (any, error) {
-	var req executorRequest
-	if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
-		return nil, errUnmarshal
-	}
+func handleExecutorExecute(ctx context.Context, req executorRequest) (any, error) {
 	st, errStorage := decodeStorage(req.StorageJSON)
 	if errStorage != nil {
 		return nil, errStorage
@@ -74,11 +70,7 @@ func handleExecutorExecute(ctx context.Context, request []byte) (any, error) {
 
 // handleExecutorExecuteStream 立即返回，真实数据由 streamUpstream 通过
 // host.stream.emit 逐行推给宿主（见那里的帧切分约定）。
-func handleExecutorExecuteStream(ctx context.Context, request []byte) (any, error) {
-	var req executorRequest
-	if errUnmarshal := json.Unmarshal(request, &req); errUnmarshal != nil {
-		return nil, errUnmarshal
-	}
+func handleExecutorExecuteStream(ctx context.Context, req executorRequest) (any, error) {
 	st, errStorage := decodeStorage(req.StorageJSON)
 	if errStorage != nil {
 		return nil, errStorage

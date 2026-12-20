@@ -65,8 +65,8 @@ const abiVersion = 1
 const schemaVersion = 6
 
 var (
-	hostAPI  *C.cliproxy_host_api
-	hostMu   sync.RWMutex
+	hostAPI *C.cliproxy_host_api
+	hostMu  sync.RWMutex
 )
 
 type envelope struct {
@@ -76,8 +76,10 @@ type envelope struct {
 }
 
 type envelopeError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code              string `json:"code"`
+	Message           string `json:"message"`
+	HTTPStatus        int    `json:"http_status,omitempty"`
+	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty"`
 }
 
 func main() {}
