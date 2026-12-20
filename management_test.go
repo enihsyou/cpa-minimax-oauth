@@ -22,9 +22,8 @@ func TestManagementRouteScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := result.(managementRegistrationResponse)
-	for _, route := range reg.Routes {
-		if !strings.HasPrefix(route.Path, "/plugins/cpa-minimax-oauth/") {
-			t.Fatalf("unscoped management route %s", route.Path)
-		}
+	if len(reg.Routes) != 2 || reg.Routes[0].Method != "GET" || reg.Routes[0].Path != "/status" ||
+		reg.Routes[1].Method != "POST" || reg.Routes[1].Path != "/checkin" {
+		t.Fatalf("unexpected routes: %+v", reg.Routes)
 	}
 }

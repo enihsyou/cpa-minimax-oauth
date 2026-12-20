@@ -164,7 +164,7 @@ func pluginRegistration() registration {
 				{Name: "cooldown-on-weekly-limit", Type: "boolean", Default: false, Description: "刷新额度确认周额度耗尽后，下次请求时按模型冷却至周重置。期间也会阻止免费和付费积分。"},
 				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "刷新额度时展示免费、付费、消耗、累计和批次等积分明细。"},
 				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
-				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，关闭后仍可手动签到。"},
+				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到。关闭后仍可通过管理 API 手动签到。"},
 				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},
 			},
 		},

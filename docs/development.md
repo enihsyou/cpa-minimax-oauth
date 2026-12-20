@@ -18,11 +18,11 @@ id=cpa-minimax-oauth
 auth="Authorization: Bearer ${CPA_MANAGEMENT_KEY:?请设置管理密钥}"
 generation=$(curl -fsS -H "$auth" "$base/plugins" |
   jq -er --arg id "$id" '.plugins[] | select(.id == $id and .effective_enabled) | .runtime_generation') || exit 1
-route="$base/plugin-routes/$id/plugins/$id"
+route="$base/plugin-routes/$id"
 curl -fsS -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/status"
 ```
 
-v8 用第一个 `$id` 选择插件。后面的 `/plugins/$id/status` 是本插件声明的完整路径，前缀由插件自行选择。CPA v8.1.31 注册时仍按 HTTP 方法和路径全局去重，冲突时跳过低优先级路由，因此这里用插件 ID 区分不同插件的 `/status` 和 `/checkin`。只有请求头中的 `runtime_generation` 需要在重载或升级后重新查询。
+v8 通过路径里的插件 ID 选择插件。插件重载或升级后需要重新获取 `runtime_generation`。如果其他插件也注册了相同方法和路径，CPA v8.1.31 会跳过优先级较低的路由，可在插件列表的 `management_routes` 中核对。
 
 要立即为全部启用账号签到，在同一终端执行以下命令。
 
