@@ -6,7 +6,7 @@
 
 先看 `git status -sb` 和最近的提交。2026-12-20 在 `feat/api-model-ids` 上验证并部署了 `58e11e2`（`0.7.0-rc.1+58e11e2`），当时尚未推送或正式发布。后续以实际分支、远端和 CPA v8 返回的运行时版本为准。
 
-下一项计划是为 [registry.json](registry.json) 补英文和繁体中文的商店名称、描述及标签。先核对 CPA 商店源格式和 Oh My CPA 的语言回退逻辑，保留简体中文默认值，验证缺少翻译时的显示。商店翻译与插件配置项翻译是两件事。
+[registry.json](registry.json) 的商店文案默认使用简体中文，英文和繁体中文分别放在 `locales.en` 和 `locales.zh-Hant`。更新描述和标签时同步三个版本，品牌名统一为 `MiniMax OAuth`。Oh My CPA 会为缺少翻译的字段使用默认值。商店翻译不影响插件配置项。
 
 - 插件 ID 为 `cpa-minimax-oauth`，运行时显示名为 `MiniMax OAuth`。改名时同时检查 [dispatch.go](dispatch.go)、商店目录和注册测试。
 - CPA v8.1.32 的运行时 Metadata 没有 Description 字段。Oh My CPA 从商店目录或安装记录读取描述，手动安装可能留空。无需向 CPA 配置添加描述字段。

@@ -4,18 +4,42 @@
     {
       "id": "cpa-minimax-oauth",
       "name": "MiniMax OAuth",
-      "description": "通过 MiniMax Code OAuth 使用 M4、DeepSeek Flash 等模型，查看 M Plan / Token Plan 的 5 小时额度、周额度和积分，支持自动续期与可选每日签到。",
+      "description": "通过 MiniMax Code OAuth 使用 M4、DeepSeek Flash 等模型。查看 M Plan / Token Plan 的 5 小时额度、周额度和积分余额。支持自动刷新凭证，可开启每日签到。",
       "author": "enihsyou",
       "repository": "https://github.com/enihsyou/cpa-minimax-code",
       "homepage": "https://github.com/enihsyou/cpa-minimax-code",
       "license": "MIT",
       "tags": [
-        "Provider",
-        "MiniMaxCode",
+        "MiniMax Code",
+        "OAuth",
         "Anthropic",
-        "Auth",
-        "Quota"
-      ]
+        "订阅额度",
+        "自动签到"
+      ],
+      "locales": {
+        "en": {
+          "name": "MiniMax OAuth",
+          "description": "Use M4, DeepSeek Flash and other models through MiniMax Code OAuth. Track 5-hour and weekly quotas for M Plan and Token Plan, and check your credit balance. Credentials refresh automatically. Daily check-in is optional.",
+          "tags": [
+            "MiniMax Code",
+            "OAuth",
+            "Anthropic",
+            "Subscription quotas",
+            "Daily check-in"
+          ]
+        },
+        "zh-Hant": {
+          "name": "MiniMax OAuth",
+          "description": "透過 MiniMax Code OAuth 使用 M4、DeepSeek Flash 等模型。查看 M Plan / Token Plan 的 5 小時額度、每週額度和積分餘額。支援自動更新憑證，可開啟每日簽到。",
+          "tags": [
+            "MiniMax Code",
+            "OAuth",
+            "Anthropic",
+            "訂閱額度",
+            "自動簽到"
+          ]
+        }
+      }
     }
   ]
 }
