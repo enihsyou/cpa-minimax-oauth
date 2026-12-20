@@ -142,7 +142,8 @@ func runCheckin(ctx context.Context) {
 		level = "info"
 		lastCheckinDate = date
 	}
-	hostLog("", level, "minimax checkin", map[string]any{"claimed": counts["claimed"], "already": counts["already"], "failed": counts["failed"], "points": counts["points"]})
+	// CPA 的默认文本日志格式不显示自定义字段。
+	hostLog("", level, fmt.Sprintf("minimax checkin claimed=%d already=%d failed=%d points=%d", counts["claimed"], counts["already"], counts["failed"], counts["points"]), nil)
 }
 
 // 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。
