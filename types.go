@@ -215,13 +215,12 @@ type executorResponse struct {
 
 type streamEmitRequest struct {
 	StreamID string `json:"stream_id"`
-	Payload  []byte `json:"payload,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Payload  []byte `json:"payload"`
 }
 
 type streamCloseRequest struct {
-	StreamID string `json:"stream_id"`
-	Error    string `json:"error,omitempty"`
+	StreamID    string         `json:"stream_id"`
+	ErrorDetail *envelopeError `json:"error_detail,omitempty"`
 }
 
 type hostLogRequest struct {

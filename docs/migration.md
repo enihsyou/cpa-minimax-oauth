@@ -16,6 +16,8 @@
 
 如果迁移后缺少模型，请对照 MiniMax Code 的账号目录，并检查 CPA 的 `oauth.excluded-models.minimax` 是否排除了目标模型。
 
+对于已有的 `minimax` 凭证，升级时保留原文件路径和类型。CPA 默认根据这两项生成文件凭证的 `auth_index`。重命名或重新登录生成新文件，可能使旧请求与新凭证分开统计。
+
 重新启用插件后，在 CPA 插件设置中核对加载的版本和签到设置。
 
 新版只为新登录的账号生成形如 `minimax-0123456789abcdef-m-plan-build.json` 的文件名。后缀取自登录时的套餐，未查到套餐时只保留短指纹。换套餐后重新登录可能生成另一份文件，请检查旧凭证是否仍在启用。旧凭证继续使用原文件名，刷新令牌不会改名。如果旧路径包含个人信息，可以在 CPA 停止后重命名凭证文件。改名会改变 CPA 识别凭证的文件名，依赖旧名称的配置也要更新。
@@ -24,7 +26,7 @@
 
 ## 与原版的区别
 
-对照的是[原版 v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225)。设备码登录、OAuth 续期、Anthropic Messages 转发和每日签到均沿用原作者的实现。
+对照的是[原版 v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225)。设备码登录、OAuth 续期、Anthropic Messages 转发和每日签到以原作者的代码为基础。当前版本通过 CPA 宿主发送 HTTP 请求，并将流式错误和重试时间交给 CPA 处理。
 
 | 功能 | 原版 v0.6.1 | 本 Fork |
 | --- | --- | --- |

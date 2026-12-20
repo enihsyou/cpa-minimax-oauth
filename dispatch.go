@@ -114,13 +114,9 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if cooldown := weeklyLimitError(req.AuthID); cooldown != nil {
 			return json.Marshal(envelope{Error: cooldown})
 		}
-		execute := handleExecutorExecute
-		if method == methodExecutorExecuteStream {
-			execute = handleExecutorExecuteStream
-		}
-		result, err := execute(context.WithValue(ctx, callbackKey{}, req.HostCallbackID), req)
-		if err != nil {
-			return nil, err
+		result, failure := execute(req, method == methodExecutorExecuteStream)
+		if failure != nil {
+			return json.Marshal(envelope{Error: failure})
 		}
 		return okEnvelope(result)
 	case methodExecutorCountTokens:

@@ -459,38 +459,54 @@ func modelFallbackMessage(wanted, got string) string {
 	return fmt.Sprintf("requested model %q but upstream actually ran %q; mavis silently falls back on unknown model names", wanted, got)
 }
 
-func modelFallbackError(wanted, got string) error {
-	return upstreamError(http.StatusBadRequest, modelFallbackMessage(wanted, got))
-}
-
-// upstreamError 返回一个「消息本身就是 Anthropic 错误 JSON」的 error。
-//
-// 措辞里的 "status %d" 是有意为之：宿主的 isUnauthorizedError 只认 StatusCode==401
-// 或文本含 "status 401" / "401 unauthorized"（sdk/cliproxy/auth/conductor_cooldown.go:1531），
-// 而插件错误只能以字符串跨 C ABI 传回、StatusCode 拿不到。写成 "status 401" 才能让宿主
-// 在收到 401 时先调 auth.refresh 再重试，而不是直接把账号判死、整个 provider 变成
-// auth_unavailable。
-func upstreamError(status int, body string) error {
-	payload := map[string]any{
-		"type": "error",
-		"error": map[string]any{
-			"type":    anthropicErrorType(status),
-			"message": fmt.Sprintf("minimax upstream status %d: %s", status, upstreamErrorMessage(body)),
-		},
+// 日志保留诊断片段，先遮盖已知的 OAuth 密钥，再截断。
+func rejection(req executorRequest, st storage, status int, headers http.Header, body string) *envelopeError {
+	for _, secret := range []string{st.AccessToken, st.RefreshToken} {
+		if secret != "" {
+			body = strings.ReplaceAll(body, secret, "[REDACTED]")
+		}
 	}
-	raw, _ := json.Marshal(payload)
-	return fmt.Errorf("%s", string(raw))
-}
-
-// upstreamErrorFrame 用于流式：发一帧标准的 event: error。
-func upstreamErrorFrame(status int, body string) []byte {
-	payload := map[string]any{
-		"type": "error",
-		"error": map[string]any{
-			"type":    anthropicErrorType(status),
-			"message": fmt.Sprintf("minimax upstream status %d: %s", status, upstreamErrorMessage(body)),
-		},
+	var info struct {
+		Error struct{ Type string }
+		Base  struct {
+			Status int `json:"status_code"`
+		} `json:"base_resp"`
 	}
-	raw, _ := json.Marshal(payload)
-	return []byte("event: error\ndata: " + string(raw) + "\n\n")
+	_ = json.Unmarshal([]byte(body), &info)
+	if status == 502 {
+		switch info.Error.Type {
+		case "authentication_error":
+			status = 401
+		case "rate_limit_error":
+			status = 429
+		case "invalid_request_error":
+			status = 400
+		case "overloaded_error":
+			status = 503
+		}
+	}
+	code := "upstream_error"
+	switch status {
+	case 400, 413, 422:
+		code = "request_scoped"
+	case 429:
+		switch info.Base.Status {
+		case 2053, 2056, 2067, 42212:
+			code = "model_quota"
+		default:
+			if !strings.Contains(strings.ToLower(body), "quota") {
+				code = "transient_rate_limit"
+			}
+		}
+	}
+	retry := headers.Get("Retry-After")
+	seconds, err := strconv.Atoi(retry)
+	if err != nil {
+		if until, err := http.ParseTime(retry); err == nil {
+			seconds = int(time.Until(until).Round(time.Second) / time.Second)
+		}
+	}
+	hostLog(req.HostCallbackID, "warn", "minimax upstream rejected request", map[string]any{"status": status, "model": req.Model, "body": truncate(body, 500)})
+	payload, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": anthropicErrorType(status), "message": fmt.Sprintf("minimax upstream status %d: %s", status, upstreamErrorMessage(body))}})
+	return &envelopeError{Code: code, HTTPStatus: status, RetryAfterSeconds: max(0, seconds), Message: string(payload)}
 }

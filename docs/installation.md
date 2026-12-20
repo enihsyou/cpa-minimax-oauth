@@ -16,7 +16,7 @@ grep -F "  $ZIP" checksums.txt | sha256sum --check - && unzip "$ZIP" -d dist
 
 ## 从源码构建
 
-已在 CPA v8.1.31 验证。插件是加载到 CPA 进程中的动态库，操作系统、CPU 架构和运行库需要与 **CPA 所在环境**匹配。用 Mac 管理 Linux 容器时，请为 Linux 构建。
+已在 CPA v8.1.32 验证。插件是加载到 CPA 进程中的动态库，操作系统、CPU 架构和运行库需要与 **CPA 所在环境**匹配。用 Mac 管理 Linux 容器时，请为 Linux 构建。
 
 准备 Go 1.26 或更新版本、Bash 和 C 编译器（GCC 或 Clang）。在源码根目录运行：
 
