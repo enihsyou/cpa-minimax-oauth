@@ -2,6 +2,8 @@
 
 让 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）用独立的 MiniMax Code 会话调用 M4、DeepSeek Flash 等模型。客户端只需连接网关，CPA 负责统计请求、保存凭证和自动续期。你可以在 CPA 或 Oh My CPA 里查看 M Plan / Token Plan 的 5 小时额度、周额度和签到积分。
 
+本项目从 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225) 分叉，面向 MiniMax 订阅用户独立维护和发布。从 `v0.7.0` 起使用独立的插件 ID `cpa-minimax-oauth`。详见[与原版的区别](docs/migration.md#与原版的区别)。
+
 已有 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)、[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 或 [cpa-minimax](https://github.com/dillonzq/cpa-minimax)？请先看[迁移与冲突说明](docs/migration.md)，避免重复注册登录入口或凭证类型。
 
 [开发与发布指南](docs/development.md)
@@ -57,7 +59,7 @@ curl -fsS "$CPA_URL/v1/messages" \
 
 来源会影响部分模型的[错峰优惠](https://platform.minimax.cn/docs/m-plan/off-peak-offer)。插件负责登录和转发，具体使用套餐额度还是积分、享受什么折扣，由 MiniMax 按账号、模型和时段结算。
 
-相比[原版](https://github.com/ThomasJLasky/cpa-minimax-code)，本 Fork 跟进新模型，增加了订阅额度、积分明细和可配置的自动签到。详见[功能对照](docs/migration.md#与原版的区别)。仅使用免费积分的账号也能登录。想在多个平台之间切换免费模型，可以看看 [OMC Free Tier](https://github.com/leoTang1019/omc-free-tier)。
+仅使用免费积分的账号也能登录。想在多个平台之间切换免费模型，可以看看 [OMC Free Tier](https://github.com/leoTang1019/omc-free-tier)。
 
 ## 额度与签到
 
@@ -83,4 +85,4 @@ MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵�
 
 ## License
 
-[MIT](LICENSE) © 2026 [enihsyou](https://github.com/enihsyou)
+[MIT](LICENSE) © 2026 [ThomasJLasky](https://github.com/ThomasJLasky) 和 [enihsyou](https://github.com/enihsyou)
