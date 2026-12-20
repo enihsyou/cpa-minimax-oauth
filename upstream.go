@@ -55,7 +55,7 @@ func siteFor(region string) site {
 	}
 }
 
-var httpClient = &http.Client{Timeout: 0}
+var httpClient = &http.Client{Transport: hostTransport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func requestTimeout() time.Duration { return 90 * time.Second }
 

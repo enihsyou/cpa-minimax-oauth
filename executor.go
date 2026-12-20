@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -85,7 +86,15 @@ func handleExecutorExecuteStream(ctx context.Context, req executorRequest) (any,
 	region := st.Region
 	token := st.AccessToken
 
-	go streamUpstream(req.AuthID, streamID, callbackID, region, token, payload, req.Model, upstream)
+	streams.Lock()
+	defer streams.Unlock()
+	if streams.ctx == nil || streams.ctx.Err() != nil {
+		return nil, context.Canceled
+	}
+	parent := context.WithValue(streams.ctx, callbackKey{}, callbackID)
+	streams.active.Go(func() {
+		streamUpstream(parent, req.AuthID, streamID, callbackID, region, token, payload, req.Model, upstream)
+	})
 
 	return struct {
 		Headers map[string][]string `json:"headers,omitempty"`
@@ -98,8 +107,8 @@ func handleExecutorExecuteStream(ctx context.Context, req executorRequest) (any,
 // 且通道关闭时会把它报成 "empty_stream: upstream stream closed before first payload"
 // （sdk/cliproxy/auth/conductor_stream.go:437），真实原因（emit 失败 / 上游不可达）
 // 就丢了，日志里只留下一条无法定位的 empty_stream。
-func streamUpstream(authID, streamID, callbackID, region, token string, payload []byte, clientModel, upstream string) {
-	ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
+func streamUpstream(parent context.Context, authID, streamID, callbackID, region, token string, payload []byte, clientModel, upstream string) {
+	ctx, cancel := context.WithTimeout(context.WithValue(parent, streamKey{}, true), streamTimeout)
 	defer cancel()
 
 	fail := func(message string) {
@@ -207,5 +216,30 @@ func streamUpstream(authID, streamID, callbackID, region, token string, payload 
 			fail("read upstream: " + errRead.Error())
 			return
 		}
+	}
+}
+
+// 异步 SSE 的生命周期超出插件 RPC。卸载前必须等最后一次 C 回调返回。
+var streams struct {
+	sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+	active sync.WaitGroup
+}
+
+func startStreams() {
+	streams.Lock()
+	defer streams.Unlock()
+	if streams.ctx == nil || streams.ctx.Err() != nil {
+		streams.ctx, streams.cancel = context.WithCancel(context.Background())
+	}
+}
+
+func stopStreams() {
+	streams.Lock()
+	defer streams.Unlock()
+	if streams.cancel != nil {
+		streams.cancel()
+		streams.active.Wait()
 	}
 }

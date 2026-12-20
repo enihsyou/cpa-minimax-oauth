@@ -6,7 +6,7 @@ go vet ./...
 bash scripts/build.sh --package
 ```
 
-打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../models.go)，套餐查询见 [subscription.go](../subscription.go)，签到调度见 [checkin.go](../checkin.go)。[testharness](../testharness/) 是独立调试工具，部分命令会读取本机 MCode 凭证，请使用隔离的测试账号。
+打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../models.go)，套餐查询见 [subscription.go](../subscription.go)，签到调度见 [checkin.go](../checkin.go)。[testharness](../testharness/) 仅离线检查动态库加载和注册，不读取本机凭证。网络请求通过 CPA 的 HTTP 回调执行，联调需要真实 CPA 宿主。
 
 ## 凭证显示
 

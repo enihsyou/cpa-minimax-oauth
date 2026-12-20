@@ -61,8 +61,8 @@ import (
 // abiVersion 必须严格等于宿主支持的 ABI 版本（v8 为 1）。
 const abiVersion = 1
 
-// 多提供商目录需要 schema 9，多 OAuth 入口需要 schema 10。
-const schemaVersion = 10
+// 排队期间用 schema 11 的 host.context.done 检查取消。
+const schemaVersion = 11
 
 var (
 	hostAPI *C.cliproxy_host_api
@@ -132,6 +132,7 @@ func cliproxyPluginFree(ptr unsafe.Pointer, len C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
+	stopStreams()
 	stopCheckinScheduler()
 	hostMu.Lock()
 	hostAPI = nil

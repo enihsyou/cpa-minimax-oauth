@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
+	"time"
 )
 
 // 同一凭证的流式和非流式请求共享名额。热更新只影响之后的准入，不中断已有请求。
@@ -31,7 +33,20 @@ func (s *requestSlots) acquire(ctx context.Context, id string) error {
 	for s.limit > 0 && s.active[id] >= s.limit {
 		changed := s.changed
 		s.mu.Unlock()
+		// 排队期间尚未发起宿主 HTTP 操作，需要单独观察客户端断开。
+		var poll <-chan time.Time
+		callback, _ := ctx.Value(callbackKey{}).(string)
+		if callback != "" {
+			poll = time.After(500 * time.Millisecond)
+		}
 		select {
+		case <-poll:
+			raw, err := hostCall("host.context.done", map[string]string{"host_callback_id": callback})
+			var state struct{ Done bool }
+			if err != nil || json.Unmarshal(raw, &state) != nil || state.Done {
+				s.mu.Lock()
+				return context.Canceled
+			}
 		case <-changed:
 		case <-ctx.Done():
 		}

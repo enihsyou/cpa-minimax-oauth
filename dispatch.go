@@ -24,15 +24,29 @@ const (
 
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
+	switch method {
+	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch:
+		var call struct {
+			ID string `json:"host_callback_id"`
+		}
+		if err := json.Unmarshal(request, &call); err != nil {
+			return nil, err
+		}
+		ctx = context.WithValue(ctx, callbackKey{}, call.ID)
+	}
 
 	switch method {
 	case methodPluginRegister, methodPluginReconfigure:
 		if err := configurePlugin(request); err != nil {
 			return nil, err
 		}
+		if method == methodPluginRegister {
+			startStreams()
+		}
 		return okEnvelope(pluginRegistration())
 
 	case "plugin.quiesce", "plugin.shutdown":
+		stopStreams()
 		stopCheckinScheduler()
 		return okEnvelope(struct{}{})
 
@@ -104,7 +118,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if method == methodExecutorExecuteStream {
 			execute = handleExecutorExecuteStream
 		}
-		result, err := execute(ctx, req)
+		result, err := execute(context.WithValue(ctx, callbackKey{}, req.HostCallbackID), req)
 		if err != nil {
 			return nil, err
 		}
