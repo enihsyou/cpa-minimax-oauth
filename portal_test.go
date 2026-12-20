@@ -116,7 +116,7 @@ func TestRegistrationContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := rpc.Result
-	if !rpc.OK || r.SchemaVersion != 11 || r.Metadata.Name != "cpa-minimax-oauth" {
+	if !rpc.OK || r.SchemaVersion != 11 || r.Metadata.Name != "MiniMax OAuth" {
 		t.Fatalf("unexpected registration: ok=%v schema=%d name=%s", rpc.OK, r.SchemaVersion, r.Metadata.Name)
 	}
 	c := r.Capabilities

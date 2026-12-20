@@ -149,6 +149,7 @@ def exercise(port, admin, key, log):
         raise RuntimeError("CPA credentials or models not ready")
     (plugin,) = management("plugins")["plugins"]
     assert plugin["id"] == "cpa-minimax-oauth" and plugin["effective_enabled"]
+    assert plugin["metadata"]["name"] == "MiniMax OAuth"
     assert not plugin.get("management_routes")
     for name in ("minimax", "minimax-code", "minimax-code-global"):
         assert MODEL in json.dumps(management("routing/model-definitions/" + name))

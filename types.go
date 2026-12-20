@@ -2,8 +2,6 @@ package main
 
 import "time"
 
-const pluginID = "cpa-minimax-oauth"
-
 // providerKey 用于路由和凭证 type，独立于登录入口名称和文件名。
 const providerKey = "minimax"
 
