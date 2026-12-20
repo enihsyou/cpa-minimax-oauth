@@ -247,9 +247,10 @@ func configurePlugin(request []byte) error {
 		}
 	}
 	cfg := struct {
-		MaxConcurrency int    `yaml:"max-concurrency"`
-		AutoCheckin    bool   `yaml:"auto-checkin"`
-		CheckinTime    string `yaml:"checkin-time"`
+		ShowCreditDetails bool   `yaml:"show-credit-details"`
+		MaxConcurrency    int    `yaml:"max-concurrency"`
+		AutoCheckin       bool   `yaml:"auto-checkin"`
+		CheckinTime       string `yaml:"checkin-time"`
 	}{MaxConcurrency: defaultMaxConcurrency, AutoCheckin: true, CheckinTime: defaultCheckinTime}
 	if err := yaml.Unmarshal(req.ConfigYAML, &cfg); err != nil {
 		return fmt.Errorf("invalid plugin configuration: %w", err)
@@ -261,6 +262,7 @@ func configurePlugin(request []byte) error {
 	if cfg.MaxConcurrency < 0 {
 		return fmt.Errorf("max-concurrency must be non-negative")
 	}
+	showCreditDetails.Store(cfg.ShowCreditDetails)
 	inference.setLimit(cfg.MaxConcurrency)
 	setCheckinScheduler(cfg.AutoCheckin, clock)
 	return nil

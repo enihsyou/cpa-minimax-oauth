@@ -61,7 +61,9 @@ curl -fsS "$CPA_URL/v1/messages" \
 
 ## 额度与签到
 
-在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看套餐、5 小时和周额度、免费积分及付费积分。积分之后的 `tp_remains` 是 MiniMax 会员接口返回的原始数值，具体含义和单位尚未确认。插件保留零值，缺少该字段时不显示，也不用它判断模型是否可用。
+在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看套餐、5 小时和周额度、积分余额和 7 天内过期的积分。要查看免费和付费积分等明细，在插件设置中开启 `show-credit-details` 后重新刷新。
+
+摘要末尾的 `tp_remains` 是 MiniMax 会员接口返回的原始数值，具体含义和单位尚未确认。插件保留零值，缺少该字段时不显示，也不用它判断模型是否可用。
 
 **5 小时额度用尽后，仍可尝试使用 M4 或 DeepSeek Flash。** 按[国内站 M Plan 用量说明](https://platform.minimax.cn/docs/m-plan/usage-rules)，Go、Explore 和 Build 的这两个模型只消耗周额度，M3 系列同时受两个窗口限制。Scale 的所有模型只消耗周额度。插件不会因为一个窗口归零而停用整份凭证。超额后能否继续使用积分取决于模型和积分类型。
 
@@ -73,13 +75,15 @@ curl -fsS "$CPA_URL/v1/messages" \
 
 MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵守 [MiniMax 服务条款](https://www.minimax.io/terms) 和所用套餐的规定。请使用本人账号，留意共享账号、转售额度等行为带来的封号风险。
 
-凭证文件名可能包含账号 ID、昵称和套餐，分享日志或截图前请遮盖。请妥善保管 OAuth 凭证和管理密钥，勿将凭证文件、令牌或含有这些信息的日志提交到公开仓库。
+新凭证文件名使用短指纹，管理界面仍会显示昵称。分享日志或截图时请遮盖个人信息。请妥善保管 OAuth 凭证和管理密钥，勿将凭证文件、令牌或含有这些信息的日志提交到公开仓库。
 
 ## 参考与致谢
 
 感谢 [ThomasJLasky/cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code) 提供设备码登录、模型转发和签到的基础实现。
 
 国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，以及管理接口的路径设计，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
+
+插件图标取自 [MiniMax 开放平台](https://platform.minimax.cn/favicon.ico)，品牌标识归 MiniMax 所有。
 
 ## License
 

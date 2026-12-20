@@ -50,6 +50,7 @@ plugins:
     cpa-minimax-oauth:
       enabled: true
       max-concurrency: 2
+      show-credit-details: false
       auto-checkin: true
       checkin-time: "10:00"
 ```

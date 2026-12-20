@@ -2,8 +2,17 @@ package main
 
 import (
 	"context"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 )
+
+// MiniMax 开放平台站点图标，避免管理页面额外请求外部资源。
+//
+//go:embed assets/minimax.png
+var logoPNG []byte
+
+var pluginLogo = "data:image/png;base64," + base64.StdEncoding.EncodeToString(logoPNG)
 
 // 发布构建由 scripts/build.sh 从 Git 标签注入版本。
 var pluginVersion = "0.0.0-dev"
@@ -139,8 +148,9 @@ func pluginRegistration() registration {
 			Version:          pluginVersion,
 			Author:           "enihsyou",
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-code",
-			Logo:             "",
+			Logo:             pluginLogo,
 			ConfigFields: []configField{
+				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "刷新额度时展示免费、付费、消耗、累计和批次等积分明细。"},
 				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，关闭后仍可手动签到。"},
 				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},

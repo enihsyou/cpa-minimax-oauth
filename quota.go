@@ -6,11 +6,15 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
 // ---------------------------------------------------------------- quota
+
+var showCreditDetails atomic.Bool
 
 type quotaDescribeResponse struct {
 	SupportedProviders []string `json:"supported_providers,omitempty"`
@@ -157,6 +161,13 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	}()
 	out, planErr := fetchPlan(ctx, st)
 	<-done
+	detailed := showCreditDetails.Load()
+	if !detailed {
+		// 明细查询失败时没有积分条，保留会员接口给出的余额。
+		out.Summary = slices.DeleteFunc(out.Summary, func(m quotaMetric) bool {
+			return m.Key == "credits_free" || m.Key == "credits_paid"
+		})
+	}
 	if creditErr != nil {
 		if len(out.Groups) == 0 && len(out.Summary) == 0 && out.Subscription == nil {
 			return out, errors.Join(planErr, creditErr)
@@ -168,11 +179,14 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	if len(extras) > 0 && extras[0].Key == "credits" {
 		extras = extras[1:]
 	}
-	out.Summary = []quotaMetric{
-		{Key: "credits", Label: "积分余额", Value: q.Remaining, Unit: "credits", Format: "number"},
-		{Key: "credits_consumed", Label: "已消耗", Value: q.Consumed, Unit: "credits", Format: "number"},
-		{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
-		{Key: "credit_batches", Label: "积分批次", Value: float64(q.Batches), Format: "number"},
+	out.Summary = nil
+	if detailed {
+		out.Summary = []quotaMetric{
+			{Key: "credits", Label: "积分余额", Value: q.Remaining, Unit: "credits", Format: "number"},
+			{Key: "credits_consumed", Label: "已消耗", Value: q.Consumed, Unit: "credits", Format: "number"},
+			{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
+			{Key: "credit_batches", Label: "积分批次", Value: float64(q.Batches), Format: "number"},
+		}
 	}
 	if q.Expiring > 0 {
 		out.Summary = append(out.Summary, quotaMetric{Key: "credits_expiring_7d", Label: "7 天内过期", Value: q.Expiring, Unit: "credits", Format: "number"})

@@ -70,7 +70,26 @@ func TestAccountQuota(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			got, err := fetchQuota(context.Background(), storage{Region: "global", UID: "storage-user", AccessToken: "test-access"})
+			st := storage{Region: "global", UID: "storage-user", AccessToken: "test-access"}
+			if tc.name == "both" {
+				compact, err := fetchQuota(context.Background(), st)
+				if err != nil || len(compact.Summary) != 2 || compact.Summary[0].Key != "credits_expiring_7d" ||
+					compact.Summary[1].Key != "token_remaining" || len(compact.Groups) != 2 {
+					t.Fatalf("compact quota: %+v %v", compact, err)
+				}
+				tc.credits = partial
+				fallback, err := fetchQuota(context.Background(), st)
+				if err != nil || len(fallback.Summary) != 2 || fallback.Summary[0].Key != "credits" {
+					t.Fatalf("missing balance without credit bar: %+v %v", fallback, err)
+				}
+				tc.credits = complete
+			}
+			cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("show-credit-details: true\nauto-checkin: false")})
+			if err := configurePlugin(cfg); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { showCreditDetails.Store(false) })
+			got, err := fetchQuota(context.Background(), st)
 			raw, _ := json.Marshal(got)
 			for _, v := range []string{"test-access", "personal-", "private"} {
 				if strings.Contains(string(raw)+fmt.Sprint(err), v) {
