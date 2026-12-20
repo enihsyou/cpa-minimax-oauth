@@ -8,28 +8,6 @@ bash scripts/build.sh --package
 
 打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../models.go)，套餐查询见 [subscription.go](../subscription.go)，签到调度见 [checkin.go](../checkin.go)。[testharness](../testharness/) 是独立调试工具，部分命令会读取本机 MCode 凭证，请使用隔离的测试账号。
 
-## 管理接口
-
-使用 [CPA Management API v8](https://help.router-for.me/cn/management/apiv8.html)。先设置管理密钥 `CPA_MANAGEMENT_KEY`，再用下列命令查询状态。示例依赖 `curl` 和 `jq`。
-
-```bash
-base="${CPA_URL:-http://127.0.0.1:8317}/v8/management"
-id=cpa-minimax-oauth
-auth="Authorization: Bearer ${CPA_MANAGEMENT_KEY:?请设置管理密钥}"
-generation=$(curl -fsS -H "$auth" "$base/plugins" |
-  jq -er --arg id "$id" '.plugins[] | select(.id == $id and .effective_enabled) | .runtime_generation') || exit 1
-route="$base/plugin-routes/$id"
-curl -fsS -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/status"
-```
-
-v8 通过路径里的插件 ID 选择插件。插件重载或升级后需要重新获取 `runtime_generation`。如果其他插件也注册了相同方法和路径，CPA v8.1.31 会跳过优先级较低的路由，可在插件列表的 `management_routes` 中核对。
-
-要立即为全部启用账号签到，在同一终端执行以下命令。
-
-```bash
-curl -fsS -X POST -H "$auth" -H "X-CPA-Plugin-Generation: $generation" "$route/checkin"
-```
-
 ## 凭证显示
 
 新登录使用站点和账号 ID 的 SHA-256 前 16 个十六进制字符作为账号指纹，再附上登录时的套餐，例如 `minimax-0123456789abcdef-m-plan-build.json`。改昵称不会改变文件名，切换套餐后重新登录会保留指纹并更新后缀。查询不到账号 ID 时使用随机值。短指纹会让同一账号的记录可以相互关联，请勿把它当作匿名化保证。
@@ -42,7 +20,7 @@ Oh My CPA 的凭证标题优先读取 CPA 的 `email`，其次是 `project_id` �
 
 到点后，插件为已启用的账号签到，全部完成就等到次日。遇到网络错误等临时故障，20 分钟后重试失败的账号。没有可用账号时也会在 20 分钟后再查一次。
 
-如果启动时已过签到时间，插件会等 20 秒让 CPA 加载凭据，再补签一次。当天的完成记录只保存在内存中，重启后再次提交时，MiniMax 会返回「已签到」。签到只领取积分，不会触发重置卡领取。
+如果启动时已过签到时间，插件会等 20 秒让 CPA 加载凭据，再补签一次。当天的完成记录只保存在内存中，重启后再次提交时，MiniMax 会返回「已签到」。日志中的 `minimax checkin` 按本轮统计新领取账号、已领账号、失败账号和新增积分。只有领取结果 1（成功）和 2（已领）算完成。签到只领取积分，不会触发重置卡领取。
 
 ## 发布新版本
 

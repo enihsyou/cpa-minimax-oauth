@@ -4,7 +4,7 @@
 
 已有 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)、[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 或 [cpa-minimax](https://github.com/dillonzq/cpa-minimax)？请先看[迁移与冲突说明](docs/migration.md)，避免重复注册登录入口或凭证类型。
 
-[开发、管理接口与发布指南](docs/development.md)
+[开发与发布指南](docs/development.md)
 
 ## 快速上手
 
@@ -63,7 +63,7 @@ curl -fsS "$CPA_URL/v1/messages" \
 
 在 CPA 或 Oh My CPA 的凭证页刷新额度，可查看套餐、5 小时和周额度、积分余额和 7 天内过期的积分。各模型的窗口规则、积分明细和可选的周额度冷却见[套餐额度与积分](docs/quota.md)。
 
-自动签到默认开启，每天北京时间 10:00 执行。在 CPA 插件设置中修改 `checkin-time` 即可调整时间，例如填 `"08:30"`。使用 24 小时制，时间按北京时间计算，与服务器时区无关。关闭 `auto-checkin` 后仍可[通过管理 API 手动签到](docs/development.md#管理接口)。Oh My CPA 没有单独的签到按钮。OAuth 凭据由 CPA 独立续期。
+自动签到默认开启，每天北京时间 10:00 执行。在 CPA 插件设置中修改 `checkin-time` 即可调整时间，例如填 `"08:30"`。使用 24 小时制，时间按北京时间计算，与服务器时区无关。在 CPA 日志中搜索 `minimax checkin` 可查看签到结果。关闭 `auto-checkin` 不会影响 OAuth 凭据续期。
 
 ## 使用说明与风险
 
@@ -77,7 +77,7 @@ MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵�
 
 感谢 [ThomasJLasky/cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code) 提供设备码登录、模型转发和签到的基础实现。
 
-国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，以及管理接口的路径设计，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
+国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
 
 插件图标取自 [MiniMax 开放平台](https://platform.minimax.cn/favicon.ico)，品牌标识归 MiniMax 所有。
 

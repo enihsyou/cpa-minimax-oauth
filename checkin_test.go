@@ -22,7 +22,7 @@ func TestAutoCheckinConfig(t *testing.T) {
 		if _, err := handleMethod(tc.method, req); err != nil {
 			t.Fatal(err)
 		}
-		if got := checkinState()["auto_checkin"]; got != tc.want {
+		if got := schedulerCancel != nil; got != tc.want {
 			t.Fatalf("%s %q: got %v, want %v", tc.method, tc.config, got, tc.want)
 		}
 	}
@@ -48,10 +48,25 @@ func TestCheckinLifecycle(t *testing.T) {
 		}
 	}
 }
-func TestCheckinComplete(t *testing.T) {
-	ok := []checkinResult{{Status: "claimed"}, {Status: "already"}}
-	if !checkinComplete(ok) || checkinComplete(nil) || checkinComplete(append(ok, checkinResult{Status: "error"})) {
-		t.Fatal("partial failure should retry")
+func TestClaimResult(t *testing.T) {
+	for _, tc := range []struct {
+		raw, want string
+		points    int
+	}{
+		{`{"data":{"claim_result":1,"points":400}}`, "claimed", 400},
+		{`{"data":{"claim_result":2,"points":400}}`, "already", 0},
+		{`{"base_resp":{"status_code":42},"data":{"claim_result":1}}`, "failed", 0},
+		{`{"data":{"claim_result":3}}`, "failed", 0},
+		{`{"data":{}}`, "failed", 0},
+		{`{}`, "failed", 0},
+	} {
+		var out map[string]any
+		if err := json.Unmarshal([]byte(tc.raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		if status, points := claimResult(out); status != tc.want || points != tc.points {
+			t.Errorf("%s: %s %d", tc.raw, status, points)
+		}
 	}
 }
 
@@ -62,11 +77,11 @@ func TestCheckinTimeReconfigure(t *testing.T) {
 		_, err := handleMethod(methodPluginReconfigure, req)
 		return err
 	}
-	if err := apply(""); err != nil || checkinState()["checkin_time"] != "10:00" {
+	if err := apply(""); err != nil || schedulerTime != "10:00" {
 		t.Fatal("missing default", err)
 	}
 	old := schedulerDone
-	if err := apply("checkin-time: '08:35'"); err != nil || checkinState()["checkin_time"] != "08:35" {
+	if err := apply("checkin-time: '08:35'"); err != nil || schedulerTime != "08:35" {
 		t.Fatal("time change failed", err)
 	}
 	select {

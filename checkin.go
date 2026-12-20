@@ -37,67 +37,12 @@ type hostAuthGetResponse struct {
 	JSON      json.RawMessage `json:"json"`
 }
 
-type checkinResult struct {
-	authIndex string
-	Account   string      `json:"account,omitempty"`
-	Status    string      `json:"status"`
-	Day       int         `json:"day,omitempty"`
-	Points    int         `json:"points,omitempty"`
-	Expire    string      `json:"expire_at,omitempty"`
-	Detail    string      `json:"detail,omitempty"`
-	Panel     []signinDay `json:"panel,omitempty"`
-}
-
-// signinDay 是 claim 响应里 data.panel.days 的一项——claim 本身就带连签面板，
-// 不需要另开 /signin/status（那个接口还要求 timezone_id）。
-// status 目前只观测到 3（对应已领完的日子），其余取值不猜语义，面板上不标注。
-type signinDay struct {
-	Day    int  `json:"day"`
-	Points int  `json:"points"`
-	Status int  `json:"status"`
-	Today  bool `json:"today"`
-	Bonus  int  `json:"bonus_points,omitempty"`
-}
-
-func parseSigninPanel(raw any) []signinDay {
-	list, ok := raw.([]any)
-	if !ok {
-		return nil
-	}
-	days := make([]signinDay, 0, len(list))
-	for _, item := range list {
-		entry, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		day := signinDay{}
-		if v, ok := entry["day_no"].(float64); ok {
-			day.Day = int(v)
-		}
-		if v, ok := entry["points"].(float64); ok {
-			day.Points = int(v)
-		}
-		if v, ok := entry["status"].(float64); ok {
-			day.Status = int(v)
-		}
-		if v, ok := entry["bonus_points"].(float64); ok {
-			day.Bonus = int(v)
-		}
-		if v, ok := entry["is_today"].(bool); ok {
-			day.Today = v
-		}
-		days = append(days, day)
-	}
-	return days
-}
-
 var (
 	beijing         = time.FixedZone("UTC+8", 8*3600)
 	schedulerTime   = defaultCheckinTime
-	checkinMu       sync.Mutex
 	lastCheckinDate string // 北京时间的日期，避免同一自然日重复打点
-	lastCheckinAt   time.Time
-	lastResults     []checkinResult
+	attemptDate     string
+	completed       map[string]bool
 	schedulerMu     sync.Mutex
 	schedulerCancel context.CancelFunc
 	schedulerDone   chan struct{}
@@ -136,89 +81,68 @@ func loadAccountStorage(authIndex string) (storage, error) {
 	return decodeStorage(got.JSON)
 }
 
-// runCheckin 对全部账号执行一次签到。claim 是幂等的：
-// claim_result=1 本次领取成功，=2 今天已经领过。
-func runCheckin(ctx context.Context, automatic bool) ([]checkinResult, error) {
-	now := time.Now().In(beijing)
-	completed := make(map[string]checkinResult)
-	if automatic {
-		checkinMu.Lock()
-		if lastCheckinAt.In(beijing).Format(time.DateOnly) == now.Format(time.DateOnly) {
-			for _, r := range lastResults {
-				if r.Status != "error" && r.authIndex != "" {
-					completed[r.authIndex] = r
-				}
-			}
-		}
-		checkinMu.Unlock()
+// claim 是幂等操作，面板的状态值不能用来判断是否可领取。
+func claimResult(out map[string]any) (status string, points int) {
+	base, _ := out["base_resp"].(map[string]any)
+	if code, exists := base["status_code"]; exists && code != float64(0) {
+		return "failed", 0
 	}
-	accounts, errList := listPluginAccounts()
-	if errList != nil {
-		return nil, fmt.Errorf("list accounts: %w", errList)
+	data, _ := out["data"].(map[string]any)
+	switch data["claim_result"] {
+	case float64(1):
+		value, _ := data["points"].(float64)
+		return "claimed", int(value)
+	case float64(2):
+		return "already", 0
+	default:
+		return "failed", 0
 	}
-	results := make([]checkinResult, 0, len(accounts))
+}
+
+// 只有调度器写入完成记录，重配置会先等待旧调度器退出。
+func runCheckin(ctx context.Context) {
+	date := time.Now().In(beijing).Format(time.DateOnly)
+	if date != attemptDate {
+		attemptDate, completed = date, make(map[string]bool)
+	}
+	accounts, err := listPluginAccounts()
+	if err != nil {
+		hostLog("", "warn", "minimax checkin: cannot list accounts", nil)
+		return
+	}
+	if len(accounts) == 0 {
+		return
+	}
+	counts := map[string]int{}
 	for _, entry := range accounts {
-		if previous, ok := completed[entry.AuthIndex]; ok {
-			results = append(results, previous)
+		if completed[entry.AuthIndex] {
 			continue
 		}
-		label := firstNonEmpty(entry.Label, entry.Name, entry.ID, entry.AuthIndex)
-		st, errLoad := loadAccountStorage(entry.AuthIndex)
-		if errLoad != nil {
-			results = append(results, checkinResult{Account: label, Status: "error", Detail: errLoad.Error()})
+		st, err := loadAccountStorage(entry.AuthIndex)
+		if err != nil {
+			counts["failed"]++
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		out, errClaim := claimCheckin(callCtx, st)
+		out, err := claimCheckin(callCtx, st)
 		cancel()
-		if errClaim != nil {
-			results = append(results, checkinResult{Account: label, Status: "error", Detail: errClaim.Error()})
+		if err != nil {
+			counts["failed"]++
 			continue
 		}
-		base, _ := out["base_resp"].(map[string]any)
-		if code, ok := base["status_code"].(float64); ok && code != 0 {
-			msg, _ := base["status_msg"].(string)
-			results = append(results, checkinResult{authIndex: entry.AuthIndex, Account: label, Status: "not-claimable", Detail: fmt.Sprintf("%d %s", int(code), msg)})
-			continue
-		}
-		data, _ := out["data"].(map[string]any)
-		result := checkinResult{authIndex: entry.AuthIndex, Account: label, Status: "claimed"}
-		if v, ok := data["claim_result"].(float64); ok && int(v) == 2 {
-			result.Status = "already"
-		}
-		if v, ok := data["day_no"].(float64); ok {
-			result.Day = int(v)
-		}
-		if v, ok := data["points"].(float64); ok {
-			result.Points = int(v)
-		}
-		if v, ok := data["expire_at_ms"].(float64); ok && v > 0 {
-			result.Expire = time.UnixMilli(int64(v)).Format("2006-01-02 15:04")
-		}
-		if panel, ok := data["panel"].(map[string]any); ok {
-			result.Panel = parseSigninPanel(panel["days"])
-		}
-		results = append(results, result)
-	}
-
-	checkinMu.Lock()
-	lastResults = results
-	lastCheckinAt = now
-	// claim 幂等。部分账号临时失败时，下轮仍要给它们重试机会。
-	if checkinComplete(results) {
-		lastCheckinDate = now.Format(time.DateOnly)
-	}
-	checkinMu.Unlock()
-	return results, nil
-}
-
-func checkinComplete(results []checkinResult) bool {
-	for _, r := range results {
-		if r.Status == "error" {
-			return false
+		status, points := claimResult(out)
+		counts[status]++
+		counts["points"] += points
+		if status != "failed" {
+			completed[entry.AuthIndex] = true
 		}
 	}
-	return len(results) > 0
+	level := "warn"
+	if counts["failed"] == 0 {
+		level = "info"
+		lastCheckinDate = date
+	}
+	hostLog("", level, "minimax checkin", map[string]any{"claimed": counts["claimed"], "already": counts["already"], "failed": counts["failed"], "points": counts["points"]})
 }
 
 // 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。
@@ -232,8 +156,6 @@ func checkinDelay(now, clock time.Time, completedDate string) time.Duration {
 }
 
 func nextCheckinDelay(clock time.Time) time.Duration {
-	checkinMu.Lock()
-	defer checkinMu.Unlock()
 	return checkinDelay(time.Now(), clock, lastCheckinDate)
 }
 
@@ -301,7 +223,7 @@ func setCheckinScheduler(enabled bool, clock time.Time) {
 				delay := nextCheckinDelay(clock)
 				if delay == 0 {
 					callCtx, finish := context.WithTimeout(ctx, 2*time.Minute)
-					_, _ = runCheckin(callCtx, true)
+					runCheckin(callCtx)
 					finish()
 					delay = nextCheckinDelay(clock)
 					if delay == 0 {
@@ -327,36 +249,4 @@ func stopCheckinLocked() {
 		<-schedulerDone
 		schedulerCancel = nil
 	}
-}
-
-// checkinNotice 是当前上游行为的说明：claim 只发放积分，不会触发重置卡获取。
-// 上游哪天支持一并领取，改这一处就够了。
-const checkinNotice = "签到仅发放积分，不会触发重置卡获取"
-
-func checkinState() map[string]any {
-	schedulerMu.Lock()
-	enabled := schedulerCancel != nil
-	value := schedulerTime
-	schedulerMu.Unlock()
-
-	checkinMu.Lock()
-	defer checkinMu.Unlock()
-	state := map[string]any{
-		"auto_checkin": enabled,
-		"checkin_time": value,
-		"last_date":    lastCheckinDate,
-		"notice":       checkinNotice,
-	}
-	if !lastCheckinAt.IsZero() {
-		state["last_run_at"] = lastCheckinAt.Format(time.RFC3339)
-	}
-	if lastResults != nil {
-		// 状态摘要省略账号和错误详情。
-		results := append([]checkinResult(nil), lastResults...)
-		for i := range results {
-			results[i].Account, results[i].Detail = "", ""
-		}
-		state["results"] = results
-	}
-	return state
 }

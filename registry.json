@@ -14,8 +14,7 @@
         "MiniMaxCode",
         "Anthropic",
         "Auth",
-        "Quota",
-        "Management"
+        "Quota"
       ]
     }
   ]

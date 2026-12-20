@@ -12,9 +12,8 @@ const (
 	methodPluginRegister    = "plugin.register"
 	methodPluginReconfigure = "plugin.reconfigure"
 
-	methodModelRegister = "model.register"
-	methodModelStatic   = "model.static"
-	methodModelForAuth  = "model.for_auth"
+	methodModelStatic  = "model.static"
+	methodModelForAuth = "model.for_auth"
 
 	methodAuthIdentifier = "auth.identifier"
 	methodAuthParse      = "auth.parse"
@@ -26,9 +25,6 @@ const (
 	methodExecutorExecute       = "executor.execute"
 	methodExecutorExecuteStream = "executor.execute_stream"
 	methodExecutorCountTokens   = "executor.count_tokens"
-
-	methodManagementRegister = "management.register"
-	methodManagementHandle   = "management.handle"
 
 	methodQuotaIdentifier = "quota.identifier"
 	methodQuotaDescribe   = "quota.describe"
@@ -72,8 +68,8 @@ type registrationCaps struct {
 	ExecutorModelScope    string   `json:"executor_model_scope"`
 	ExecutorInputFormats  []string `json:"executor_input_formats,omitempty"`
 	ExecutorOutputFormats []string `json:"executor_output_formats,omitempty"`
-	ManagementAPI         bool     `json:"management_api"`
-	QuotaProvider         bool     `json:"quota_provider"`
+
+	QuotaProvider bool `json:"quota_provider"`
 }
 
 // ---------------------------------------------------------------- 模型
@@ -102,11 +98,6 @@ type modelInfo struct {
 }
 
 type modelResponse struct {
-	Provider string      `json:"Provider"`
-	Models   []modelInfo `json:"Models"`
-}
-
-type modelRegistrationResponse struct {
 	Provider string      `json:"Provider"`
 	Models   []modelInfo `json:"Models"`
 }
@@ -238,33 +229,6 @@ type hostLogRequest struct {
 	Level          string         `json:"level,omitempty"`
 	Message        string         `json:"message,omitempty"`
 	Fields         map[string]any `json:"fields,omitempty"`
-}
-
-// ---------------------------------------------------------------- 管理
-
-type managementRegistrationResponse struct {
-	Routes []managementRoute `json:"routes,omitempty"`
-}
-
-type managementRoute struct {
-	Method      string `json:"Method"`
-	Path        string `json:"Path"`
-	Menu        string `json:"Menu,omitempty"`
-	Description string `json:"Description,omitempty"`
-}
-
-type managementRequest struct {
-	Method  string              `json:"Method"`
-	Path    string              `json:"Path"`
-	Headers map[string][]string `json:"Headers,omitempty"`
-	Query   map[string][]string `json:"Query,omitempty"`
-	Body    []byte              `json:"Body,omitempty"`
-}
-
-type managementResponse struct {
-	StatusCode int                 `json:"StatusCode"`
-	Headers    map[string][]string `json:"Headers,omitempty"`
-	Body       []byte              `json:"Body,omitempty"`
 }
 
 type identifierResponse struct {
