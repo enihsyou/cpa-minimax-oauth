@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	maxCheckinAttempts = 4
 	defaultCheckinTime = "10:00"
 	methodHostAuthList = "host.auth.list"
 	methodHostAuthGet  = "host.auth.get"
@@ -40,7 +41,8 @@ type hostAuthGetResponse struct {
 var (
 	beijing         = time.FixedZone("UTC+8", 8*3600)
 	schedulerTime   = defaultCheckinTime
-	lastCheckinDate string // 北京时间的日期，避免同一自然日重复打点
+	finishedDate    string // 全部完成或用尽当日重试次数。
+	attempts        int
 	attemptDate     string
 	completed       map[string]bool
 	schedulerMu     sync.Mutex
@@ -103,11 +105,11 @@ func claimResult(out map[string]any) (status string, points int) {
 func runCheckin(ctx context.Context) {
 	date := time.Now().In(beijing).Format(time.DateOnly)
 	if date != attemptDate {
-		attemptDate, completed = date, make(map[string]bool)
+		attemptDate, completed, attempts = date, make(map[string]bool), 0
 	}
 	accounts, err := listPluginAccounts()
 	if err != nil {
-		hostLog("", "warn", "minimax checkin: cannot list accounts", nil)
+		recordCheckin(date, "cannot list accounts", false)
 		return
 	}
 	if len(accounts) == 0 {
@@ -137,13 +139,25 @@ func runCheckin(ctx context.Context) {
 			completed[entry.AuthIndex] = true
 		}
 	}
-	level := "warn"
-	if counts["failed"] == 0 {
-		level = "info"
-		lastCheckinDate = date
+	if ctx.Err() == context.Canceled {
+		return
+	}
+	summary := fmt.Sprintf("claimed=%d already=%d failed=%d points=%d", counts["claimed"], counts["already"], counts["failed"], counts["points"])
+	recordCheckin(date, summary, counts["failed"] == 0)
+}
+
+func recordCheckin(date, summary string, success bool) {
+	attempts++
+	level, next := "warn", "retry in 20m"
+	if success || attempts >= maxCheckinAttempts {
+		finishedDate = date
+		next = "retries exhausted"
+		if success {
+			level, next = "info", "done"
+		}
 	}
 	// CPA 的默认文本日志格式不显示自定义字段。
-	hostLog("", level, fmt.Sprintf("minimax checkin claimed=%d already=%d failed=%d points=%d", counts["claimed"], counts["already"], counts["failed"], counts["points"]), nil)
+	hostLog("", level, fmt.Sprintf("minimax checkin %s attempt=%d/%d %s", summary, attempts, maxCheckinAttempts, next), nil)
 }
 
 // 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。
@@ -157,7 +171,7 @@ func checkinDelay(now, clock time.Time, completedDate string) time.Duration {
 }
 
 func nextCheckinDelay(clock time.Time) time.Duration {
-	return checkinDelay(time.Now(), clock, lastCheckinDate)
+	return checkinDelay(time.Now(), clock, finishedDate)
 }
 
 func configurePlugin(request []byte) error {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -114,5 +115,28 @@ func TestCheckinDelay(t *testing.T) {
 		if got := checkinDelay(now.Add(tc.offset), clock, tc.date); got != tc.want {
 			t.Errorf("%+v: got %s", tc, got)
 		}
+	}
+}
+
+func TestCheckinRetryBudget(t *testing.T) {
+	defer func() {
+		finishedDate, attemptDate, attempts, completed = "", "", 0, nil
+	}()
+	// Without a host, listing accounts fails. It must still consume the budget.
+	for n := 1; n <= 4; n++ {
+		runCheckin(context.Background())
+		if attempts != n || (finishedDate == attemptDate) != (n == 4) {
+			t.Fatalf("round %d: attempts=%d finished=%q", n, attempts, finishedDate)
+		}
+	}
+	attemptDate = "yesterday"
+	finishedDate = attemptDate
+	runCheckin(context.Background())
+	if attempts != 1 || finishedDate == attemptDate {
+		t.Fatal("next day did not reset retries")
+	}
+	recordCheckin(attemptDate, "already=1", true)
+	if finishedDate != attemptDate {
+		t.Fatal("successful retry did not stop the schedule")
 	}
 }
