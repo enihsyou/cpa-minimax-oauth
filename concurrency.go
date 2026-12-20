@@ -13,7 +13,7 @@ type requestSlots struct {
 	changed chan struct{}
 }
 
-const defaultMaxConcurrency = 2
+const defaultMaxConcurrency = 0
 
 var inference = requestSlots{limit: defaultMaxConcurrency, active: make(map[string]int), changed: make(chan struct{})}
 

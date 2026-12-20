@@ -10,7 +10,7 @@ import (
 func TestInferenceLimit(t *testing.T) {
 	defer inference.setLimit(defaultMaxConcurrency)
 	raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("auto-checkin: false")})
-	if err := configurePlugin(raw); err != nil || inference.limit != 2 {
+	if err := configurePlugin(raw); err != nil || inference.limit != 0 {
 		t.Fatalf("omitted max-concurrency: limit=%d, err=%v", inference.limit, err)
 	}
 	apply := func(n string) error {

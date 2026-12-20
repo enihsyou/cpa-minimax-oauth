@@ -49,14 +49,14 @@ plugins:
   configs:
     cpa-minimax-oauth:
       enabled: true
-      max-concurrency: 2
+      max-concurrency: 0
       show-credit-details: false
       cooldown-on-weekly-limit: false
       auto-checkin: true
       checkin-time: "10:00"
 ```
 
-`max-concurrency` 控制每份凭证的并发推理请求数，默认同时处理 `2` 个请求，后续请求排队等待。显式设置为 `0` 可取消限制。流式请求直到流结束才释放名额，签到和额度查询不占用名额。
+`max-concurrency` 控制每份凭证的并发推理请求数，默认值 `0` 不限制并发。设为正整数后，超过上限的请求排队等待。流式请求直到流结束才释放名额，签到和额度查询不占用名额。
 
 [积分明细和周额度冷却](quota.md)默认关闭。
 
