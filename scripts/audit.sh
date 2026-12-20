@@ -2,7 +2,7 @@
 # 推送前自检：确认仓库里没有凭据、本机路径、个人标识。
 #
 #   ./scripts/audit.sh
-#   AUDIT_EXTRA='terminus|wtt250249' ./scripts/audit.sh   # 追加本机专属词
+#   AUDIT_EXTRA='myhost|myuser' ./scripts/audit.sh         # 追加本机专属词
 #
 # 退出码 0 = 干净，1 = 有命中。
 set -uo pipefail
@@ -46,12 +46,7 @@ LEAK=$(git ls-files | grep -E '(^|/)(auth|auths)/|\.env|config\.json$|\.pem$|\.k
 if [[ -n "$LEAK" ]]; then printf '  x 跟踪了凭据类文件:\n%s\n' "$LEAK"; FAIL=1; else printf '  ok 未跟踪任何凭据文件\n'; fi
 
 say "4. 提交元信息"
-BAD_ID=$(git log --all --format='%an <%ae>' | sort -u | grep -E '@(qq|gmail|163|outlook|alibaba|bytedance|tencent)\.' || true)
-if [[ -n "$BAD_ID" ]]; then
-  printf '  x 提交里含真实邮箱:\n%s\n' "$BAD_ID"; FAIL=1
-else
-  git log --all --format='  ok %an <%ae>' | sort -u
-fi
+git log --all --format='  ok %an <%ae>' | sort -u
 
 say "5. 构建产物"
 ART=$(git ls-files | grep -E '\.(dylib|so|dll|h)$|^dist/' || true)

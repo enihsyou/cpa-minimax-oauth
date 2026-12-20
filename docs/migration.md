@@ -1,6 +1,6 @@
 # 从已有渠道迁移
 
-本 Fork 使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
+本插件使用独立的插件 ID `cpa-minimax-oauth`。CPA 按插件 ID 和版本命名安装文件，GitHub 用户名不会加入文件名。Provider 和 OAuth 凭证的 `type` 均为 `minimax`。
 
 **以下插件请与本插件择一启用。**
 
@@ -9,7 +9,7 @@
 
 迁移前备份 CPA 配置、动态库和凭证。停用旧插件后即可保留它供回退。如果准备卸载，将旧动态库移到插件扫描目录之外，注意检查 `plugins/linux/amd64/` 等平台子目录。
 
-- **从本 Fork 的试用版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置，删除旧的 `region` 配置。已登录的账号沿用凭证里的站点。已有的 `minimax` 凭证可直接使用。插件不再注册手动签到接口，请停用调用它的脚本。
+- **从早期开发版升级**。把配置从 `plugins.configs.minimax-code` 移到 `plugins.configs.cpa-minimax-oauth`，保留原有签到设置，删除旧的 `region` 配置。已登录的账号沿用凭证里的站点。已有的 `minimax` 凭证可直接使用。插件不再注册手动签到接口，请停用调用它的脚本。
 - **从原版 OAuth 插件迁移**。最简单的办法是停用旧凭证，安装后重新登录。要保留现有会话，可在 CPA 停止时把原版 OAuth 凭证 JSON 的 `"type": "minimax-code"` 改为 `"type": "minimax"`，文件名和令牌保持原样。客户端里的 `mm-*` 别名按[模型表](clients.md#模型)更新。
 - **在 OAuth 页面添加过 MiniMax API Key**。[cpa-minimax](https://github.com/dillonzq/cpa-minimax/blob/HEAD/internal/plugin/plugin.go#L23) 通过 CPA 的 OAuth 入口录入 API Key。先停用该插件和对应的 API Key 凭证，再通过本插件完成设备授权。
 - **在 CPA 的「API 提供商」中配置过 API Key**。一把密钥可以提供多个模型。若要让同名模型只走 OAuth，请移除旧渠道中重叠的模型映射。其他模型仍要使用这把密钥时，保留该渠道。整条渠道都迁走后再停用它。
@@ -30,7 +30,7 @@
 
 对照的是[原版 v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225)。设备码登录、OAuth 续期、Anthropic Messages 转发和每日签到以原作者的代码为基础。当前版本通过 CPA 宿主发送 HTTP 请求，并将流式错误和重试时间交给 CPA 处理。
 
-| 功能 | 原版 v0.6.1 | 本 Fork |
+| 功能 | 原版 v0.6.1 | 本插件 |
 | --- | --- | --- |
 | 额度 | 签到积分 | 显示套餐档位、到期日、5 小时和周额度及免费和付费积分 |
 | 模型 | 支持到 M3.1 Flash | 按账号实时发现官方模型目录、名称和思考强度，仅在查询失败时使用兜底列表 |

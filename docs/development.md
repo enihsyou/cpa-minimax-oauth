@@ -47,7 +47,7 @@ git tag -a v0.7.0 -m "MiniMax OAuth v0.7.0"
 git push origin refs/tags/v0.7.0
 ```
 
-工作流先运行静态检查和竞态测试，再构建五个平台的动态库，逐包检查文件名、内容、系统和架构。全部通过后才创建 Release，附带自动生成的更新说明、五个 ZIP 和一份 `checksums.txt`。发布使用 GitHub 自带的 `GITHUB_TOKEN`，仅发布任务需要仓库内容写权限。
+工作流先运行静态检查和竞态测试，再构建六个平台的动态库，逐包检查文件名、内容、系统和架构。全部通过后才创建 Release，附带自动生成的更新说明、六个 ZIP 和一份 `checksums.txt`。发布使用 GitHub 自带的 `GITHUB_TOKEN`，仅发布任务需要仓库内容写权限。
 
 ## Token 计数
 

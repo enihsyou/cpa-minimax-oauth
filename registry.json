@@ -8,6 +8,7 @@
       "author": "enihsyou",
       "repository": "https://github.com/enihsyou/cpa-minimax-oauth",
       "homepage": "https://github.com/enihsyou/cpa-minimax-oauth",
+      "logo": "https://raw.githubusercontent.com/enihsyou/cpa-minimax-oauth/main/assets/minimax.png",
       "license": "MIT",
       "tags": [
         "MiniMax Code",

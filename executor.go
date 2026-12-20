@@ -118,6 +118,9 @@ func forwardStream(body io.Reader, req executorRequest, st storage, upstream str
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
+			if len(bytes.TrimSpace(line)) == 0 {
+				errorEvent = false
+			}
 			// 在错误正文到达之前不能先发 event 行，否则宿主会提前提交 HTTP 200。
 			if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
 				errorEvent = string(bytes.TrimSpace(name)) == "error"

@@ -258,8 +258,6 @@ func doTokenRefresh(ctx context.Context, region, form string) (*tokenResponse, e
 // messagesURL 返回 Anthropic Messages 端点。
 func messagesURL(region string) string { return siteFor(region).llm + "/messages" }
 
-func modelsURL(region string) string { return siteFor(region).llm + "/models" }
-
 // newMessagesRequest 构造发给 mavis 网关的请求：Bearer 走 Authorization，
 // x-api-key 只是占位（网关忽略），UA 与 Agent 头必须与 Code 客户端一致。
 func newMessagesRequest(ctx context.Context, region, token string, payload []byte) (*http.Request, error) {

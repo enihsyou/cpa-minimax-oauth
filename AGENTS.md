@@ -1,10 +1,10 @@
 # MiniMax OAuth 开发约定
 
-本项目从 ThomasJLasky/cpa-minimax-code v0.6.1 分叉，独立维护，首个计划发布的版本为 v0.7.0。保留原作者的 MIT 版权声明、提交历史和 README 致谢。主要服务于希望通过 CLIProxyAPI（CPA）统一统计调用、使用 MiniMax Code 订阅额度的用户。
+本项目基于 ThomasJLasky/cpa-minimax-code v0.6.1 独立建仓维护，首个计划发布的版本为 v0.7.0。保留原作者的 MIT 版权声明、根提交溯源和 README 致谢。主要服务于希望通过 CLIProxyAPI（CPA）统一统计调用、使用 MiniMax Code 订阅额度的用户。
 
 ## 继续工作前
 
-先看 `git status -sb` 和最近的提交。2026-12-20 在 `feat/api-model-ids` 上验证并部署了 `58e11e2`（`0.7.0-rc.1+58e11e2`），当时尚未推送或正式发布。后续以实际分支、远端和 CPA v8 返回的运行时版本为准。
+先看 `git status -sb` 和最近的提交。默认分支为 `main`，基线根提交为上游 v0.6.1 快照。后续以实际分支、远端和 CPA v8 返回的运行时版本为准。
 
 [registry.json](registry.json) 的商店文案默认使用简体中文，英文和繁体中文分别放在 `locales.en` 和 `locales.zh-Hant`。更新描述和标签时同步三个版本，品牌名统一为 `MiniMax OAuth`。Oh My CPA 会为缺少翻译的字段使用默认值。商店翻译不影响插件配置项。
 

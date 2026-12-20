@@ -1,4 +1,4 @@
-module minimax-cpa-plugin
+module github.com/enihsyou/cpa-minimax-oauth
 
 go 1.26
 

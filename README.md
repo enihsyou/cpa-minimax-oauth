@@ -12,9 +12,7 @@
 
 ### 安装插件
 
-商店安装需要主分支包含本 Fork 的 [registry.json](registry.json) 且已有正式版。若尚未发布，请[从源码构建](docs/installation.md#从源码构建)。也可以[手动安装 Release](docs/installation.md#从-release-手动安装)。
-
-在 CPA 的 `plugins.store-sources` 中追加本仓库的插件源，保留已有的其他来源。
+在 CPA 的 `plugins.store-sources` 中追加本仓库的插件源，保留已有的其他来源。也可以[手动安装 Release](docs/installation.md#从-release-手动安装)或[从源码构建](docs/installation.md#从源码构建)。
 
 ```yaml
 plugins:
