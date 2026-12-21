@@ -47,7 +47,7 @@ func TestCountTokensUpstream(t *testing.T) {
 	if err := json.Unmarshal(res.(executorResponse).Payload, &got); err != nil || got["input_tokens"] != 431 {
 		t.Fatalf("got %v err %v", got, err)
 	}
-	if gotURL != "https://agent.minimax.cn/mavis/api/v1/llm/v1/messages/count_tokens" {
+	if gotURL != "https://code.minimax.cn/mavis/api/v1/llm/v1/messages/count_tokens" {
 		t.Fatalf("unexpected url: %s", gotURL)
 	}
 	if gotAuth != "Bearer tok-1" || gotAPIKey != "sk-xxx" || gotUA != desktopUA || gotAgent != "main" || gotVersion != "2023-06-01" {
@@ -90,7 +90,7 @@ func TestCountTokensUnexpectedReturnsZero(t *testing.T) {
 			return nil, errors.New("timeout")
 		}},
 		{"upstream 404", executorRequest{StorageJSON: validStorage, Payload: validPayload}, func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host != "agent.minimax.io" {
+			if r.URL.Host != "code.minimax.io" {
 				t.Errorf("wrong region host: %s", r.URL.Host)
 			}
 			return &http.Response{StatusCode: 404, Body: http.NoBody}, nil

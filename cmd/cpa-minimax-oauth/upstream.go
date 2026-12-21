@@ -44,14 +44,14 @@ func siteFor(region string) site {
 	if strings.EqualFold(region, "global") {
 		return site{
 			account: "https://account.minimax.io",
-			llm:     "https://agent.minimax.io/mavis/api/v1/llm/v1",
-			cloud:   "https://agent.minimax.io/minimax-cloud/api/v1",
+			llm:     "https://code.minimax.io/mavis/api/v1/llm/v1",
+			cloud:   "https://code.minimax.io/minimax-cloud/api/v1",
 		}
 	}
 	return site{
 		account: "https://account.minimax.cn",
-		llm:     "https://agent.minimax.cn/mavis/api/v1/llm/v1",
-		cloud:   "https://agent.minimax.cn/minimax-cloud/api/v1",
+		llm:     "https://code.minimax.cn/mavis/api/v1/llm/v1",
+		cloud:   "https://code.minimax.cn/minimax-cloud/api/v1",
 	}
 }
 

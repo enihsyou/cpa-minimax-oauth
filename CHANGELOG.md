@@ -12,6 +12,7 @@
 
 - 旧版开启 `cooldown-on-weekly-limit` 后，插件会在确认周额度用尽时拦截请求，连免费积分也无法使用。新版移除了这个开关，继续转发请求，由 MiniMax 按模型规则使用免费积分。是否允许使用付费积分，请在 MiniMax 管理后台设置。
 - 认证文件的模型列表中，类型标签（`type`）从 `chat` 改为 `minimax`，模型 ID 和调用方式保持不变。
+- 国内站和国际站的模型转发、模型目录、签到和积分查询地址分别从 `agent.minimax.cn`、`agent.minimax.io` 切换到 MiniMax Code 域名 `code.minimax.cn`、`code.minimax.io`，与 MiniMax Code 0.8.9 的默认服务地址保持一致。登录与开放平台额度地址不变。
 - 自动签到默认时间从北京时间 `10:00` 调整为 `00:00`，已配置的 `checkin-time` 保持不变。
 
 ## [0.7.1] - 2026-12-21
