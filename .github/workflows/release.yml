@@ -119,15 +119,47 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: verify
+    needs: [prepare, verify]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: CHANGELOG.md
       - uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: out
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          version = os.environ["VERSION"]
+          path = pathlib.Path("CHANGELOG.md")
+          if not path.is_file():
+              raise SystemExit(0)
+
+          lines = path.read_text(encoding="utf-8").splitlines()
+          header = re.compile(rf"^## \[{re.escape(version)}\](?:\s|$)")
+          in_section = False
+          section = []
+          for line in lines:
+              if not in_section:
+                  if header.match(line):
+                      in_section = True
+                  continue
+              if line.startswith("## ") or re.match(r"^\[[^\]]+\]:\s", line):
+                  break
+              section.append(line)
+
+          body = "\n".join(section).strip()
+          if body:
+              pathlib.Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          PY
       - name: Publish GitHub Release
         working-directory: out
         env:
@@ -136,5 +168,6 @@ jobs:
         run: |
           sha256sum --check checksums.txt
           args=(--verify-tag --generate-notes --title "MiniMax OAuth $GITHUB_REF_NAME")
+          if [[ -s ../release-notes.md ]]; then args+=(--notes-file ../release-notes.md); fi
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" "${args[@]}" *.zip checksums.txt
