@@ -38,13 +38,21 @@ type hostAuthGetResponse struct {
 	JSON      json.RawMessage `json:"json"`
 }
 
+type checkinRecord struct {
+	status string // "claimed", "already", "failed"
+	points int
+}
+
 var (
 	beijing         = time.FixedZone("UTC+8", 8*3600)
+	checkinStateMu  sync.Mutex
+	checkinEnabled  bool
 	schedulerTime   = defaultCheckinTime
 	finishedDate    string // 全部完成或用尽当日重试次数。
 	attempts        int
 	attemptDate     string
 	completed       map[string]bool
+	checkinResults  map[string]checkinRecord
 	schedulerMu     sync.Mutex
 	schedulerCancel context.CancelFunc
 	schedulerDone   chan struct{}
@@ -104,9 +112,16 @@ func claimResult(out map[string]any) (status string, points int) {
 // 只有调度器写入完成记录，重配置会先等待旧调度器退出。
 func runCheckin(ctx context.Context) {
 	date := time.Now().In(beijing).Format(time.DateOnly)
+	checkinStateMu.Lock()
 	if date != attemptDate {
-		attemptDate, completed, attempts = date, make(map[string]bool), 0
+		attemptDate, completed, checkinResults, attempts = date, make(map[string]bool), make(map[string]checkinRecord), 0
 	}
+	doneSet := make(map[string]bool, len(completed))
+	for k, v := range completed {
+		doneSet[k] = v
+	}
+	checkinStateMu.Unlock()
+
 	accounts, err := listPluginAccounts()
 	if err != nil {
 		recordCheckin(date, "cannot list accounts", false)
@@ -117,12 +132,13 @@ func runCheckin(ctx context.Context) {
 	}
 	counts := map[string]int{}
 	for _, entry := range accounts {
-		if completed[entry.AuthIndex] {
+		if doneSet[entry.AuthIndex] {
 			continue
 		}
 		st, err := loadAccountStorage(entry.AuthIndex)
 		if err != nil {
 			counts["failed"]++
+			setAccountCheckinResult(date, entry.AuthIndex, "failed", 0)
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -130,14 +146,13 @@ func runCheckin(ctx context.Context) {
 		cancel()
 		if err != nil {
 			counts["failed"]++
+			setAccountCheckinResult(date, entry.AuthIndex, "failed", 0)
 			continue
 		}
 		status, points := claimResult(out)
 		counts[status]++
 		counts["points"] += points
-		if status != "failed" {
-			completed[entry.AuthIndex] = true
-		}
+		setAccountCheckinResult(date, entry.AuthIndex, status, points)
 	}
 	if ctx.Err() == context.Canceled {
 		return
@@ -146,8 +161,31 @@ func runCheckin(ctx context.Context) {
 	recordCheckin(date, summary, counts["failed"] == 0)
 }
 
+func setAccountCheckinResult(date, authIndex, status string, points int) {
+	if authIndex == "" {
+		return
+	}
+	checkinStateMu.Lock()
+	defer checkinStateMu.Unlock()
+	if attemptDate != date {
+		attemptDate, completed, checkinResults, attempts = date, make(map[string]bool), make(map[string]checkinRecord), 0
+	}
+	if checkinResults == nil {
+		checkinResults = make(map[string]checkinRecord)
+	}
+	if completed == nil {
+		completed = make(map[string]bool)
+	}
+	checkinResults[authIndex] = checkinRecord{status: status, points: points}
+	if status != "failed" {
+		completed[authIndex] = true
+	}
+}
+
 func recordCheckin(date, summary string, success bool) {
+	checkinStateMu.Lock()
 	attempts++
+	curAttempts := attempts
 	level, next := "warn", "retry in 20m"
 	if success || attempts >= maxCheckinAttempts {
 		finishedDate = date
@@ -156,8 +194,61 @@ func recordCheckin(date, summary string, success bool) {
 			level, next = "info", "done"
 		}
 	}
+	checkinStateMu.Unlock()
 	// CPA 的默认文本日志格式不显示自定义字段。
-	hostLog("", level, fmt.Sprintf("minimax checkin %s attempt=%d/%d %s", summary, attempts, maxCheckinAttempts, next), nil)
+	hostLog("", level, fmt.Sprintf("minimax checkin %s attempt=%d/%d %s", summary, curAttempts, maxCheckinAttempts, next), nil)
+}
+
+// checkinQuotaView 返回内存中已记录的当日签到状态，不发起任何上游请求。
+func checkinQuotaView(authIndex string, now time.Time) (*quotaMetric, *quotaGroup) {
+	if authIndex == "" {
+		return nil, nil
+	}
+	today := now.In(beijing).Format(time.DateOnly)
+	checkinStateMu.Lock()
+	enabled := checkinEnabled
+	schedule := schedulerTime
+	sameDay := attemptDate == today
+	finished := finishedDate == today
+	curAttempts := attempts
+	var rec checkinRecord
+	var hasRec bool
+	if sameDay && checkinResults != nil {
+		rec, hasRec = checkinResults[authIndex]
+	}
+	checkinStateMu.Unlock()
+
+	if !enabled {
+		return nil, nil
+	}
+	bucket := quotaBucket{Window: "今日"}
+	var metric *quotaMetric
+	switch {
+	case hasRec && rec.status == "claimed":
+		bucket.RemainingFraction = 1
+		bucket.Description = fmt.Sprintf("已签到，获得 %d 积分", rec.points)
+		if rec.points > 0 {
+			metric = &quotaMetric{Key: "checkin_points", Label: "今日签到积分", Value: float64(rec.points), Unit: "credits", Format: "number"}
+		}
+	case hasRec && rec.status == "already":
+		bucket.RemainingFraction = 1
+		bucket.Description = "今日已签到"
+	case hasRec && rec.status == "failed":
+		bucket.RemainingFraction = 0
+		if finished {
+			bucket.Description = "签到失败（已用尽重试）"
+		} else {
+			bucket.Description = fmt.Sprintf("签到失败（重试 %d/%d）", curAttempts, maxCheckinAttempts)
+		}
+	default:
+		clock, err := time.Parse("15:04", schedule)
+		if err == nil && checkinDelay(now, clock, "") > 0 {
+			bucket.Description = fmt.Sprintf("待签到（计划 %s）", schedule)
+		} else {
+			bucket.Description = "状态未知（等待补签）"
+		}
+	}
+	return metric, &quotaGroup{DisplayName: "自动签到", Buckets: []quotaBucket{bucket}}
 }
 
 // 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。
@@ -171,7 +262,10 @@ func checkinDelay(now, clock time.Time, completedDate string) time.Duration {
 }
 
 func nextCheckinDelay(clock time.Time) time.Duration {
-	return checkinDelay(time.Now(), clock, finishedDate)
+	checkinStateMu.Lock()
+	doneDate := finishedDate
+	checkinStateMu.Unlock()
+	return checkinDelay(time.Now(), clock, doneDate)
 }
 
 func configurePlugin(request []byte) error {
@@ -214,11 +308,17 @@ func setCheckinScheduler(enabled bool, clock time.Time) {
 	schedulerMu.Lock()
 	defer schedulerMu.Unlock()
 	value := clock.Format("15:04")
-	if schedulerTime == value && enabled == (schedulerCancel != nil) {
+	checkinStateMu.Lock()
+	same := schedulerTime == value && checkinEnabled == enabled && enabled == (schedulerCancel != nil)
+	checkinStateMu.Unlock()
+	if same {
 		return
 	}
 	stopCheckinLocked()
+	checkinStateMu.Lock()
 	schedulerTime = value
+	checkinEnabled = enabled
+	checkinStateMu.Unlock()
 	if !enabled {
 		return
 	}
@@ -264,4 +364,7 @@ func stopCheckinLocked() {
 		<-schedulerDone
 		schedulerCancel = nil
 	}
+	checkinStateMu.Lock()
+	checkinEnabled = false
+	checkinStateMu.Unlock()
 }

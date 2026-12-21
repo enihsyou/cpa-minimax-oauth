@@ -120,7 +120,9 @@ func TestCheckinDelay(t *testing.T) {
 
 func TestCheckinRetryBudget(t *testing.T) {
 	defer func() {
-		finishedDate, attemptDate, attempts, completed = "", "", 0, nil
+		checkinStateMu.Lock()
+		finishedDate, attemptDate, attempts, completed, checkinResults = "", "", 0, nil, nil
+		checkinStateMu.Unlock()
 	}()
 	// Without a host, listing accounts fails. It must still consume the budget.
 	for n := 1; n <= 4; n++ {
@@ -138,5 +140,56 @@ func TestCheckinRetryBudget(t *testing.T) {
 	recordCheckin(attemptDate, "already=1", true)
 	if finishedDate != attemptDate {
 		t.Fatal("successful retry did not stop the schedule")
+	}
+}
+
+func TestCheckinQuotaView(t *testing.T) {
+	defer func() {
+		checkinStateMu.Lock()
+		checkinEnabled, schedulerTime, finishedDate, attemptDate, attempts, completed, checkinResults = false, defaultCheckinTime, "", "", 0, nil, nil
+		checkinStateMu.Unlock()
+	}()
+	beforeClock := time.Date(2026, 12, 21, 9, 30, 0, 0, beijing)
+	afterClock := time.Date(2026, 12, 21, 10, 30, 0, 0, beijing)
+	today := beforeClock.Format(time.DateOnly)
+
+	// 关闭自动签到时不展示。
+	if m, g := checkinQuotaView("idx-1", beforeClock); m != nil || g != nil {
+		t.Fatalf("expected nil when disabled: %+v %+v", m, g)
+	}
+
+	checkinStateMu.Lock()
+	checkinEnabled = true
+	schedulerTime = "10:00"
+	checkinStateMu.Unlock()
+
+	if m, g := checkinQuotaView("idx-1", beforeClock); m != nil || g == nil || g.Buckets[0].Description != "待签到（计划 10:00）" {
+		t.Fatalf("before schedule: %+v %+v", m, g)
+	}
+	if m, g := checkinQuotaView("idx-1", afterClock); m != nil || g == nil || g.Buckets[0].Description != "状态未知（等待补签）" {
+		t.Fatalf("after schedule unknown: %+v %+v", m, g)
+	}
+
+	setAccountCheckinResult(today, "idx-1", "claimed", 25)
+	m, g := checkinQuotaView("idx-1", afterClock)
+	if m == nil || m.Key != "checkin_points" || m.Value != 25 || g == nil || g.Buckets[0].RemainingFraction != 1 || g.Buckets[0].Description != "已签到，获得 25 积分" {
+		t.Fatalf("claimed view: %+v %+v", m, g)
+	}
+
+	setAccountCheckinResult(today, "idx-2", "already", 0)
+	if m, g := checkinQuotaView("idx-2", afterClock); m != nil || g == nil || g.Buckets[0].RemainingFraction != 1 || g.Buckets[0].Description != "今日已签到" {
+		t.Fatalf("already view: %+v %+v", m, g)
+	}
+
+	setAccountCheckinResult(today, "idx-3", "failed", 0)
+	recordCheckin(today, "failed=1", false)
+	if m, g := checkinQuotaView("idx-3", afterClock); m != nil || g == nil || g.Buckets[0].RemainingFraction != 0 || g.Buckets[0].Description != "签到失败（重试 1/4）" {
+		t.Fatalf("failed retry view: %+v %+v", m, g)
+	}
+
+	// 次日自动重置为待签到。
+	nextDay := time.Date(2026, 12, 22, 8, 0, 0, 0, beijing)
+	if m, g := checkinQuotaView("idx-1", nextDay); m != nil || g == nil || g.Buckets[0].Description != "待签到（计划 10:00）" {
+		t.Fatalf("next day rollover: %+v %+v", m, g)
 	}
 }
