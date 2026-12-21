@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -58,6 +59,12 @@ func (c catalogConfig) chatModels() []modelInfo {
 
 var catalogs sync.Map
 
+func logCatalogFallback(ctx context.Context, region string, status int, reason string) {
+	callbackID, _ := ctx.Value(callbackKey{}).(string)
+	fields := map[string]any{"region": region, "status": status, "reason": reason}
+	hostLog(callbackID, "warn", fmt.Sprintf("minimax catalog fallback region=%s status=%d reason=%s", region, status, reason), fields)
+}
+
 func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 	key := sha256.Sum256([]byte(st.Region + "\x00" + st.AccessToken))
 	if cached, ok := catalogs.Load(key); ok {
@@ -73,6 +80,7 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 	target := strings.TrimSuffix(site.llm, "/llm/v1") + "/models?region=" + region + "&buildEnv=prod"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
+		logCatalogFallback(ctx, region, 0, "request_build_failed")
 		return pluginModels()
 	}
 	req.Header.Set("Authorization", "Bearer "+st.AccessToken)
@@ -81,9 +89,14 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 	req.Header.Set("X-Mavis-Agent-Id", "main")
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		logCatalogFallback(ctx, region, 0, "request_failed")
 		return pluginModels()
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		logCatalogFallback(ctx, region, resp.StatusCode, "http_status")
+		return pluginModels()
+	}
 	var snapshot struct {
 		TTL       int `json:"ttlSeconds"`
 		Providers []struct {
@@ -91,7 +104,8 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 			Config     catalogConfig
 		}
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&snapshot) != nil {
+	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&snapshot) != nil {
+		logCatalogFallback(ctx, region, resp.StatusCode, "decode_failed")
 		return pluginModels()
 	}
 	for _, p := range snapshot.Providers {
@@ -108,5 +122,6 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 		}
 		return models
 	}
+	logCatalogFallback(ctx, region, resp.StatusCode, "provider_missing")
 	return pluginModels()
 }

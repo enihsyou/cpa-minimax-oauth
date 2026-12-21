@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -35,5 +36,55 @@ func TestAccountCatalog(t *testing.T) {
 	}
 	if len(modelsForAccount(context.Background(), storage{Region: "global", AccessToken: "second"})) != len(modelSpecs) || calls != 2 {
 		t.Fatal("account isolation or fallback failed")
+	}
+}
+
+func TestCatalogFallbackLogs(t *testing.T) {
+	oldClient, oldLog := httpClient, hostLog
+	catalogs.Clear()
+	t.Cleanup(func() { httpClient, hostLog = oldClient, oldLog; catalogs.Clear() })
+	type logEntry struct {
+		callback, level, msg string
+		fields               map[string]any
+	}
+	var entries []logEntry
+	hostLog = func(callbackID, level, message string, fields map[string]any) {
+		entries = append(entries, logEntry{callbackID, level, message, fields})
+	}
+	ctx := context.WithValue(context.Background(), callbackKey{}, "cb-1")
+	for _, tc := range []struct {
+		name, token, reason string
+		status              int
+		roundTrip           func(*http.Request) (*http.Response, error)
+	}{
+		{"transport error", "secret-1", "request_failed", 0, func(*http.Request) (*http.Response, error) { return nil, errors.New("dial failed") }},
+		{"non-200", "secret-2", "http_status", 503, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("secret-body"))}, nil
+		}},
+		{"invalid json", "secret-3", "decode_failed", 200, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{bad"))}, nil
+		}},
+		{"missing provider", "secret-4", "provider_missing", 200, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"providers":[{"providerId":"other"}]}`))}, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries = nil
+			httpClient = &http.Client{Transport: quotaTransport(tc.roundTrip)}
+			models := modelsForAccount(ctx, storage{Region: "cn", AccessToken: tc.token})
+			if len(models) != len(modelSpecs) {
+				t.Fatalf("expected fallback models, got %d", len(models))
+			}
+			if len(entries) != 1 {
+				t.Fatalf("expected 1 log entry, got %d", len(entries))
+			}
+			e := entries[0]
+			if e.callback != "cb-1" || e.level != "warn" || e.fields["reason"] != tc.reason || e.fields["status"] != tc.status || e.fields["region"] != "cn" {
+				t.Fatalf("unexpected log: %+v", e)
+			}
+			if strings.Contains(e.msg, tc.token) || strings.Contains(e.msg, "secret-body") {
+				t.Fatalf("log leaked secret: %s", e.msg)
+			}
+		})
 	}
 }
