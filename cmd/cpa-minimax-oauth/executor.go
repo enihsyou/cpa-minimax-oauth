@@ -14,6 +14,18 @@ import (
 
 const streamTimeout = 30 * time.Minute
 
+var transientRetryDelay = 1500 * time.Millisecond
+
+func retryableRejection(err *envelopeError) bool {
+	if err == nil {
+		return false
+	}
+	if err.Code == "transient_rate_limit" {
+		return err.RetryAfterSeconds <= 5
+	}
+	return err.HTTPStatus == http.StatusBadGateway || err.HTTPStatus == http.StatusServiceUnavailable
+}
+
 // 异步 SSE 的生命周期超出插件 RPC。卸载前必须等最后一次 C 回调返回。
 var streams struct {
 	sync.Mutex
@@ -76,30 +88,49 @@ func sendMessages(parent context.Context, req executorRequest, st storage, strea
 	}
 	defer inference.release(req.AuthID)
 	upstream := requestedModel(req.Payload, req.Model)
+	for attempt := range 2 {
+		res, failure, emitted := sendMessagesOnce(ctx, req, st, stream, upstream)
+		if failure == nil || emitted || attempt == 1 || !retryableRejection(failure) {
+			return res, failure
+		}
+		delay := max(transientRetryDelay, time.Duration(failure.RetryAfterSeconds)*time.Second)
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, transportError(ctx.Err())
+		case <-timer.C:
+		}
+	}
+	return nil, nil
+}
+
+func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, stream bool, upstream string) (any, *envelopeError, bool) {
 	r, err := newMessagesRequest(ctx, st.Region, st.AccessToken, req.Payload)
 	if err != nil {
-		return nil, transportError(err)
+		return nil, transportError(err), false
 	}
 	resp, err := httpClient.Do(r)
 	if err != nil {
-		return nil, transportError(err)
+		return nil, transportError(err), false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		return nil, rejection(req, st, resp.StatusCode, resp.Header, string(body))
+		return nil, rejection(req, st, resp.StatusCode, resp.Header, string(body)), false
 	}
 	if stream {
-		return nil, forwardStream(resp.Body, req, st, upstream)
+		emitted, failure := forwardStream(resp.Body, req, st, upstream)
+		return nil, failure, emitted
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, transportError(err)
+		return nil, transportError(err), false
 	}
 	if got := echoedModel(body); got != "" && got != upstream {
-		return nil, rejection(req, st, 400, nil, modelMismatch)
+		return nil, rejection(req, st, 400, nil, modelMismatch), false
 	}
-	return executorResponse{Payload: body, Headers: http.Header{"Content-Type": {"application/json"}}}, nil
+	return executorResponse{Payload: body, Headers: http.Header{"Content-Type": {"application/json"}}}, nil, false
 }
 
 func transportError(err error) *envelopeError {
@@ -111,16 +142,17 @@ func transportError(err error) *envelopeError {
 }
 
 // CPA 的 Anthropic 转换器按行接收 data:，不能整帧发送。
-func forwardStream(body io.Reader, req executorRequest, st storage, upstream string) *envelopeError {
+func forwardStream(body io.Reader, req executorRequest, st storage, upstream string) (bool, *envelopeError) {
 	return forwardLines(body, req, st, upstream, func(line []byte) error {
 		_, err := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line})
 		return err
 	})
 }
 
-func forwardLines(body io.Reader, req executorRequest, st storage, upstream string, emit func([]byte) error) *envelopeError {
+func forwardLines(body io.Reader, req executorRequest, st storage, upstream string, emit func([]byte) error) (bool, *envelopeError) {
 	reader := bufio.NewReaderSize(body, 64<<10)
 	var pending [][]byte
+	emitted := false
 	complete := false
 	errorEvent := false
 	for {
@@ -152,14 +184,14 @@ func forwardLines(body io.Reader, req executorRequest, st storage, upstream stri
 				}
 				_ = json.Unmarshal(data, &event)
 				if errorEvent || event.Type == "error" {
-					return rejection(req, st, 502, nil, string(data))
+					return emitted, rejection(req, st, 502, nil, string(data))
 				}
 				switch event.Type {
 				case "message_stop":
 					complete = true
 				case "message_start":
 					if got := firstNonEmpty(event.Message.Model, event.Model); got != "" && got != upstream {
-						return rejection(req, st, 400, nil, modelMismatch)
+						return emitted, rejection(req, st, 400, nil, modelMismatch)
 					}
 				}
 				if bytes.Equal(data, []byte("[DONE]")) {
@@ -170,20 +202,22 @@ func forwardLines(body io.Reader, req executorRequest, st storage, upstream stri
 				continue
 			}
 			for _, held := range pending {
+				emitted = true
 				if err := emit(held); err != nil {
-					return &envelopeError{Code: "connection_lifecycle", Message: err.Error()}
+					return emitted, &envelopeError{Code: "connection_lifecycle", Message: err.Error()}
 				}
 			}
 			pending = nil
+			emitted = true
 			if emitErr := emit(line); emitErr != nil {
-				return &envelopeError{Code: "connection_lifecycle", Message: emitErr.Error()}
+				return emitted, &envelopeError{Code: "connection_lifecycle", Message: emitErr.Error()}
 			}
 		}
 		if err != nil {
 			if complete && err == io.EOF {
-				return nil
+				return emitted, nil
 			}
-			return &envelopeError{Code: "stream_truncated", HTTPStatus: 502, Message: "MiniMax stream ended before completion"}
+			return emitted, &envelopeError{Code: "stream_truncated", HTTPStatus: 502, Message: "MiniMax stream ended before completion"}
 		}
 	}
 }
