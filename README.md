@@ -60,7 +60,7 @@ plugins:
 
 这是独立维护的第三方插件，与 MiniMax、Anthropic 和 CLIProxyAPI 官方均无隶属关系。插件使用 MiniMax Code 的内部接口，接口变更或限流可能影响可用性。
 
-MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵守 [MiniMax 服务条款](https://www.minimax.io/terms) 和所用套餐的规定。请使用本人账号，留意共享账号、转售额度等行为带来的封号风险。
+MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵守 [MiniMax 服务条款](https://www.minimax.io/terms) 和所用套餐的规定。请使用本人账号，留意共享账号、转售额度等行为带来的封号风险；使用本插件产生的一切后果（包括但不限于限流或封号）均由使用者自行承担，本项目不承担任何责任。
 
 新凭证文件名包含短指纹和登录时查到的套餐档位，管理界面仍会显示昵称。分享日志或截图时请遮盖个人信息。请妥善保管 OAuth 凭证和管理密钥，勿将凭证文件、令牌或含有这些信息的日志提交到公开仓库。
 
@@ -70,8 +70,10 @@ MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵�
 
 国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
 
+部分代码与接口约定（如上游 Token 计数请求格式、重置卡核销及客户端协议细节）参考了官方 [MiniMax-AI/minimax-code](https://github.com/MiniMax-AI/minimax-code)（MCode）。
+
 插件图标取自 [MiniMax 开放平台](https://platform.minimax.cn/favicon.ico)，品牌标识归 MiniMax 所有。
 
 ## License
 
-[MIT](LICENSE) © 2026 [ThomasJLasky](https://github.com/ThomasJLasky) 和 [enihsyou](https://github.com/enihsyou)
+[MIT](LICENSE) © 2026 [enihsyou](https://github.com/enihsyou)
