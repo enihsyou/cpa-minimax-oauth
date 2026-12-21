@@ -6,7 +6,7 @@ go vet ./...
 bash scripts/build.sh --package
 ```
 
-打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../models.go)，套餐查询见 [subscription.go](../subscription.go)，签到调度见 [checkin.go](../checkin.go)。[testharness](../testharness/) 仅离线检查动态库加载和注册，不读取本机凭证。网络请求通过 CPA 的 HTTP 回调执行，联调需要真实 CPA 宿主。
+打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../cmd/cpa-minimax-oauth/models.go)，套餐查询见 [subscription.go](../cmd/cpa-minimax-oauth/subscription.go)，签到调度见 [checkin.go](../cmd/cpa-minimax-oauth/checkin.go)。[testharness](../cmd/testharness/) 仅离线检查动态库加载和注册，不读取本机凭证。网络请求通过 CPA 的 HTTP 回调执行，联调需要真实 CPA 宿主。
 
 ## 隔离集成测试
 

@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+
+	"github.com/enihsyou/cpa-minimax-oauth/assets"
 )
 
-// MiniMax 开放平台站点图标，避免管理页面额外请求外部资源。
-//
-//go:embed assets/minimax.png
-var logoPNG []byte
-
-var pluginLogo = "data:image/png;base64," + base64.StdEncoding.EncodeToString(logoPNG)
+var pluginLogo = "data:image/png;base64," + base64.StdEncoding.EncodeToString(assets.LogoPNG)
 
 // 发布构建由 scripts/build.sh 从 Git 标签注入版本。
 var pluginVersion = "0.0.0-dev"

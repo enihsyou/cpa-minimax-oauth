@@ -2,7 +2,7 @@
 
 ## 让 MiniMax Code 通过 CPA 调用模型
 
-将 [MCode 配置示例](../examples/mcode-config.yaml) 合并到 `~/.minimax/config.yaml`。已有 `custom_provider` 时，只把示例中的 `cpa` 加到它下面，保留其他提供商。使用 `--profile` 时，配置文件位于 `~/.minimax-<名称>/config.yaml`。
+将 [MCode 配置示例](examples/mcode-config.yaml) 合并到 `~/.minimax/config.yaml`。已有 `custom_provider` 时，只把示例中的 `cpa` 加到它下面，保留其他提供商。使用 `--profile` 时，配置文件位于 `~/.minimax-<名称>/config.yaml`。
 
 1. 把 `custom_provider.cpa.options.baseURL` 换成客户端能访问的 CPA 根地址，例如 `http://127.0.0.1:8317`。MCode 会自行拼接 `/v1/messages`。
 2. 把 `apiKey` 占位符换成 **CPA 客户端密钥**。配置文件里会保存明文密钥，请勿将填好的文件提交到仓库。

@@ -3,7 +3,7 @@
 *.so
 *.dll
 *.h
-cpa-minimax-oauth
+/cpa-minimax-oauth
 plugtest
 
 # 本地状态

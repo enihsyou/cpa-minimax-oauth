@@ -12,7 +12,7 @@
 对 darwin_arm64 / linux 这类本机可执行的产物，可以再用测试桩加载验证：
     curl -sSL -o m.zip <release 下载地址>
     python3 -c "import zipfile;zipfile.ZipFile('m.zip').extractall('out')"
-    go build -o /tmp/plugtest ./testharness && /tmp/plugtest out/cpa-minimax-oauth.so register
+    go build -o /tmp/plugtest ./cmd/testharness && /tmp/plugtest out/cpa-minimax-oauth.so register
 """
 import json
 import struct

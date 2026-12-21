@@ -37,6 +37,6 @@ jobs:
       - name: build test harness
         env:
           CGO_ENABLED: "1"
-        run: go build -o /tmp/plugtest ./testharness
+        run: go build -o /tmp/plugtest ./cmd/testharness
       - uses: ./.github/actions/integration
         if: runner.os == 'Linux'

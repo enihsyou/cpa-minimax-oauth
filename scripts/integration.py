@@ -114,7 +114,7 @@ def build(work):
     # Only test builds use HTTP and a reserved domain. Without CPA's proxy they fail.
     replacements = {}
     for name in ("upstream.go", "subscription.go"):
-        src = ROOT / name
+        src = ROOT / "cmd" / "cpa-minimax-oauth" / name
         dst = work / name
         dst.write_text(re.sub(r"https://[a-zA-Z0-9.-]+", "http://minimax.invalid", src.read_text()))
         replacements[str(src)] = str(dst)
@@ -123,7 +123,7 @@ def build(work):
     suffix = "dylib" if sys.platform == "darwin" else "so"
     lib = work / "plugins" / f"cpa-minimax-oauth.{suffix}"
     subprocess.run(
-        ["go", "build", "-overlay", overlay, "-buildmode=c-shared", "-o", lib, "."], cwd=ROOT, check=True
+        ["go", "build", "-overlay", overlay, "-buildmode=c-shared", "-o", lib, "./cmd/cpa-minimax-oauth"], cwd=ROOT, check=True
     )
 
 

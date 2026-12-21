@@ -37,7 +37,7 @@ plugins:
 
 ### 接入客户端
 
-- [MiniMax Code 与 T3 Code](docs/clients.md#让-minimax-code-通过-cpa-调用模型) 可直接参考 [MCode 配置示例](examples/mcode-config.yaml)。
+- [MiniMax Code 与 T3 Code](docs/clients.md#让-minimax-code-通过-cpa-调用模型) 可直接参考 [MCode 配置示例](docs/examples/mcode-config.yaml)。
 - [Claude Code](docs/clients.md#接入-claude-code) 可通过环境变量指定 CPA 地址和客户端密钥。
 
 插件按账号发现模型，使用与订阅 API 一致的模型 ID，不添加前缀。OAuth 和订阅 API 的可用模型有差异，详见[模型与上下文限制](docs/clients.md#模型)。
