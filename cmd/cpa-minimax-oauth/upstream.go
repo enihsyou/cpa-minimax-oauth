@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -29,9 +30,9 @@ const (
 	signSalt   = "I*7Cf%WZ#S&%1RlZJ&C2"
 	signSuffix = "ooui"
 
-	// 客户端指纹，与 Code 桌面端保持一致。
+	// 客户端指纹，与 Code 客户端保持一致。mcodeVer 跟随 MiniMax Code 的版本。
 	desktopUA = "MiniMaxAgent"
-	mcodeVer  = "0.6.3"
+	mcodeVer  = "0.9.1"
 )
 
 type site struct {
@@ -295,32 +296,49 @@ func md5Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// signinQuery 复刻 Code 客户端的查询串（按 key 字典序，含时区与 user_id 归因）。
+// orderedQuery 按给定顺序拼接查询串。签名与请求共用同一份字符串。
+func orderedQuery(pairs [][2]string) string {
+	var b strings.Builder
+	for i, kv := range pairs {
+		if i > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(url.QueryEscape(kv[0]))
+		b.WriteByte('=')
+		b.WriteString(url.QueryEscape(kv[1]))
+	}
+	return b.String()
+}
+
+// osName 对应 Node 的 process.platform，官方客户端按运行平台上报。
+func osName() string {
+	if runtime.GOOS == "windows" {
+		return "win32"
+	}
+	return runtime.GOOS
+}
+
+// signinQuery 复刻 Code 客户端签到请求的查询串，字段与顺序保持一致。
 func signinQuery(st storage, nowMS int64) string {
 	_, offsetSec := time.Now().Zone()
-	entries := [][2]string{
-		{"app_id", "3001"},
-		{"biz_id", "3"},
-		{"browser_name", "mcode"},
-		{"client", "mcode"},
-		{"device_id", "0"},
+	lang := langFor(st.Region)
+	return orderedQuery([][2]string{
 		{"device_platform", "web"},
-		{"desktop_version", mcodeVer},
-		{"is_desktop", "1"},
-		{"lang", langFor(st.Region)},
-		{"os_name", "darwin"},
-		{"sys_language", langFor(st.Region)},
-		{"timezone_offset", strconv.Itoa(offsetSec)},
-		{"unix", strconv.FormatInt(nowMS, 10)},
-		{"user_id", firstNonEmpty(st.UID, "0")},
+		{"biz_id", "3"},
+		{"app_id", "3001"},
 		{"version_code", "22201"},
-	}
-	// 按 key 排序（上面已按字典序手写，保持稳定）。
-	q := url.Values{}
-	for _, kv := range entries {
-		q.Set(kv[0], kv[1])
-	}
-	return q.Encode()
+		{"is_desktop", "1"},
+		{"desktop_version", mcodeVer},
+		{"unix", strconv.FormatInt(nowMS, 10)},
+		{"timezone_offset", strconv.Itoa(offsetSec)},
+		{"sys_language", lang},
+		{"lang", lang},
+		{"device_id", "0"},
+		{"os_name", osName()},
+		{"browser_name", "mcode"},
+		{"user_id", firstNonEmpty(st.UID, "0")},
+		{"client", "mcode"},
+	})
 }
 
 func langFor(region string) string {

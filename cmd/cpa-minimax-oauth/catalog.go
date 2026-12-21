@@ -84,9 +84,7 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 		return pluginModels()
 	}
 	req.Header.Set("Authorization", "Bearer "+st.AccessToken)
-	req.Header.Set("User-Agent", desktopUA)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Mavis-Agent-Id", "main")
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		logCatalogFallback(ctx, region, 0, "request_failed")

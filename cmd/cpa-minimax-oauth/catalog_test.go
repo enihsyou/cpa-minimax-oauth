@@ -16,8 +16,11 @@ func TestAccountCatalog(t *testing.T) {
 	calls := 0
 	httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Host != "code.minimax.io" || r.URL.Query().Get("region") != "en" || r.URL.Path != "/mavis/api/v1/models" || r.Header.Get("X-Mavis-Agent-Id") != "main" {
+		if r.URL.Host != "code.minimax.io" || r.URL.Query().Get("region") != "en" || r.URL.Path != "/mavis/api/v1/models" {
 			t.Error("wrong discovery request")
+		}
+		if r.Header.Get("X-Mavis-Agent-Id") != "" || r.Header.Get("User-Agent") != "" {
+			t.Error("catalog request must not carry client headers")
 		}
 		if r.Header.Get("Authorization") != "Bearer first" {
 			return &http.Response{StatusCode: 503, Body: http.NoBody}, nil

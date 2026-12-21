@@ -50,16 +50,22 @@ func matrixQuota(ctx context.Context, st storage, path, body string, out any) er
 	now := time.Now()
 	_, offset := now.Zone()
 	ms, sec := strconv.FormatInt(now.UnixMilli(), 10), strconv.FormatInt(now.Unix(), 10)
-	lang, region := langFor(st.Region), "cn"
-	if lang == "en" {
-		region = "en"
-	}
-	query := url.Values{
-		"device_platform": {"web"}, "biz_id": {"3"}, "app_id": {"3001"}, "version_code": {"22201"},
-		"unix": {ms}, "timezone_offset": {strconv.Itoa(offset)}, "sys_language": {lang}, "lang": {lang},
-		"device_id": {"0"}, "user_id": {firstNonEmpty(st.UID, "0")}, "client": {"desktop"}, "region": {region}, "is_desktop": {"1"},
-	}
-	path += "?" + query.Encode()
+	lang := langFor(st.Region)
+	path += "?" + orderedQuery([][2]string{
+		{"device_platform", "mcode"},
+		{"biz_id", "3"},
+		{"app_id", "3001"},
+		{"version_code", "22201"},
+		{"unix", ms},
+		{"timezone_offset", strconv.Itoa(offset)},
+		{"sys_language", lang},
+		{"lang", lang},
+		{"device_id", "0"},
+		{"os_name", osName()},
+		{"browser_name", "mcode"},
+		{"user_id", firstNonEmpty(st.UID, "0")},
+		{"client", "mcode"},
+	})
 	method := http.MethodPost
 	if body == "" {
 		method = http.MethodGet
@@ -288,7 +294,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		defer close(cardsDone)
 		cards, _ = fetchResetCards(ctx, st, m.Group, time.Now())
 	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openPlatformOrigin(st.Region)+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=desktop", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openPlatformOrigin(st.Region)+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=mcode", nil)
 	if err != nil {
 		<-cardsDone
 		out.resetCards = cards
