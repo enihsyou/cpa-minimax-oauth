@@ -4,8 +4,14 @@
 
 ## 未发布
 
-- 移除 `cooldown-on-weekly-limit` 和插件强制冷却。周额度耗尽后仍会转发请求，是否消耗积分由 MiniMax 账号设置决定。
-- 新凭证默认跟随 CPA 的冷却策略。旧凭证中的 `disable_cooling` 会保留，详见[升级说明](docs/quota.md#从旧版升级)。
+### Notice · 升级提醒
+
+> [!IMPORTANT]
+> 新凭证默认跟随 CPA 的冷却策略。旧版插件曾在认证文件中自动写入 `"disable_cooling": true`，升级和续期都会保留该值。若要恢复 CPA 的默认冷却策略，请从对应认证文件中删除 `disable_cooling` 字段。若希望继续禁用冷却，无需修改。
+
+### 变更
+
+- 移除 `cooldown-on-weekly-limit` 和插件强制冷却。周额度用尽后，插件仍会转发请求，MiniMax 可按模型规则使用免费积分。是否允许使用付费积分，请在 MiniMax 管理后台设置。
 - 认证文件的模型列表将类型显示为 `minimax`，模型 ID 和调用方式保持不变。
 - 自动签到默认时间从北京时间 `10:00` 调整为 `00:00`，已配置的 `checkin-time` 保持不变。
 
