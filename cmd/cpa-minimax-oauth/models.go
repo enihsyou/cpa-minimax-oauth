@@ -30,7 +30,7 @@ func (spec modelSpec) info() modelInfo {
 		ID:                         spec.ID,
 		Object:                     "model",
 		OwnedBy:                    providerKey,
-		Type:                       "chat",
+		Type:                       providerKey,
 		DisplayName:                spec.Display,
 		Name:                       spec.ID,
 		ContextLength:              spec.Context,

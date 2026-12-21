@@ -26,6 +26,9 @@ func TestFallbackCatalogAndRequestedModel(t *testing.T) {
 				t.Fatal("model missing from fallback catalog")
 			}
 			m := models[i]
+			if m.Type != "minimax" || !slices.Equal(m.SupportedGenerationMethods, []string{"chat"}) {
+				t.Fatalf("unexpected type or methods: %+v", m)
+			}
 			if m.Name != tc.id || m.ContextLength != tc.context || m.InputTokenLimit != tc.context || m.MaxCompletionTokens != tc.maxOut || m.OutputTokenLimit != tc.maxOut {
 				t.Fatalf("unexpected model metadata: %+v", m)
 			}
