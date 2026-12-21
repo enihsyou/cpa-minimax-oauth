@@ -82,11 +82,13 @@ class MiniMax(BaseHTTPRequestHandler):
                     return self.reply({"error": {"message": "overloaded"}}, 503)
             if b"refresh" in data and token == "Bearer fake":
                 return self.reply({"error": {"type": "authentication_error", "message": "expired"}}, 401)
+            if b"quota-exhausted" in data:
+                return self.reply({"base_resp": {"status_code": 2053}}, 429)
             if b"busy" in data:
                 return self.reply({"error": {"type": "rate_limit_error", "message": "slow down"}}, 429)
             if b"invalid" in data:
                 return self.reply({"error": {"message": "bad input"}}, 400)
-            msg = {"model": MODEL, "role": "assistant", "id": "msg_test", "type": "message", "content": []}
+            msg = {"model": json.loads(data)["model"], "role": "assistant", "id": "msg_test", "type": "message", "content": []}
             if b"fallback-model" in data:
                 msg["model"] = "Unexpected-Model"
             if json.loads(data).get("stream"):
@@ -273,6 +275,20 @@ def exercise(port, admin, key, log, proxy):
         body = json.dumps(payload).encode() if payload is not None else None
         return json.loads(request("/v8/management/" + path, body, expected, method))
 
+    def message_body(text, stream=False, extra=None):
+        payload = {
+            "model": MODEL,
+            "stream": stream,
+            "max_tokens": 5,
+            "messages": [{"role": "user", "content": text}],
+        }
+        if extra:
+            payload.update(extra)
+        return json.dumps(payload).encode()
+
+    def message(text, stream=False, status=200, suffix="", extra=None):
+        return request("/v1/messages" + suffix, message_body(text, stream, extra), status)
+
     for _ in range(100):
         try:
             files = management("credentials")["files"]
@@ -285,9 +301,16 @@ def exercise(port, admin, key, log, proxy):
     else:
         raise RuntimeError("CPA credentials or models not ready")
     assert any(p.endswith("/models") for p in MiniMax.calls)
+    models = management("credentials/models?name=test.json")["models"]
+    assert models and all(m["type"] == "minimax" for m in models), models
     if fallback:
         assert "MiniMax-M3" in ids and EXCLUSIVE not in ids, ids
         assert "minimax catalog fallback region=cn status=503 reason=http_status" in log.read_text()
+        assert json.loads(message("refresh"))["id"] == "msg_test"
+        message("busy", True, 429)
+        assert not management("credentials")["files"][0].get("cooldowns")
+        saved = json.loads((log.parent / "auth/test.json").read_text())
+        assert saved["access_token"] == "renewed" and saved["disable_cooling"] is True
         return
     assert not {"Disabled-Model", "Nontext-Model"} & ids, ids
     (plugin,) = management("plugins")["plugins"]
@@ -304,20 +327,6 @@ def exercise(port, admin, key, log, proxy):
     assert "12 积分" in groups["积分"]["buckets"][0]["description"]
     assert "可用 2 张" in groups["重置卡"]["buckets"][0]["description"]
     assert any(m["key"] == "reset_cards" and m["value"] == 2 for m in quota["summary"])
-
-    def message_body(text, stream=False, extra=None):
-        payload = {
-            "model": MODEL,
-            "stream": stream,
-            "max_tokens": 5,
-            "messages": [{"role": "user", "content": text}],
-        }
-        if extra:
-            payload.update(extra)
-        return json.dumps(payload).encode()
-
-    def message(text, stream=False, status=200, suffix="", extra=None):
-        return request("/v1/messages" + suffix, message_body(text, stream, extra), status)
 
     assert json.loads(message("hello", suffix="/count_tokens", extra={"system": "be brief"}))["input_tokens"] == 199
     assert any(p.endswith("/messages/count_tokens") for p in MiniMax.calls)
@@ -365,12 +374,12 @@ def exercise(port, admin, key, log, proxy):
     assert holder_out["resp"]["content"][0]["text"] == "ok"
     assert not proxy.queued_seen, "queued request bypassed concurrency limit"
 
-    # cooldown-on-weekly-limit + manual quota.reset via reset card
+    # Exhausted weekly quota must still allow upstream credit use.
     proxy.weekly_exhausted = True
     management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
     messages_before = sum(p.endswith("/messages") for p in MiniMax.calls)
-    message("hello", status=429)
-    assert sum(p.endswith("/messages") for p in MiniMax.calls) == messages_before
+    assert json.loads(message("hello"))["content"][0]["text"] == "ok"
+    assert sum(p.endswith("/messages") for p in MiniMax.calls) == messages_before + 1
     reset_resp = management(
         "plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index,
         method="DELETE",
@@ -381,6 +390,13 @@ def exercise(port, admin, key, log, proxy):
     assert json.loads(message("hello"))["content"][0]["text"] == "ok"
 
     message("busy", True, 429)
+    assert json.loads(message("hello", extra={"model": EXCLUSIVE}))["model"] == EXCLUSIVE
+    (cooldown,) = management("credentials")["files"][0]["cooldowns"]
+    assert cooldown["scope"] == "model" and cooldown["model_key"] == MODEL, cooldown
+    assert cooldown["reason"] == "transient_rate_limit" and 0 < cooldown["remaining_seconds"] <= 40
+    message("quota-exhausted", status=429, extra={"model": EXCLUSIVE})
+    cooldowns = management("credentials")["files"][0]["cooldowns"]
+    assert {c["model_key"] for c in cooldowns if c["scope"] == "model"} == {MODEL, EXCLUSIVE}, cooldowns
     for _ in range(250):
         if "minimax checkin claimed=1 already=0 failed=0 points=25 attempt=1/4 done" in log.read_text():
             break
@@ -422,13 +438,13 @@ plugins:
     cpa-minimax-oauth:
       enabled: true
       auto-checkin: true
-      cooldown-on-weekly-limit: true
       max-concurrency: 1
 """)
     (work / "auth/test.json").write_text(
         json.dumps(
             {
                 "type": "minimax",
+                **({"disable_cooling": True} if proxy.fallback else {}),
                 "access_token": "fake",
                 "refresh_token": "fake",
                 "expires_at": int(time.time()) + 7200,

@@ -104,13 +104,14 @@ type modelResponse struct {
 
 // storage 是插件自己持有、由宿主持久化的凭证内容。
 type storage struct {
-	Type         string `json:"type"`
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresAt    int64  `json:"expires_at"` // unix 秒
-	UID          string `json:"uid,omitempty"`
-	Region       string `json:"region,omitempty"`
-	Label        string `json:"label,omitempty"`
+	DisableCooling *bool  `json:"disable_cooling,omitempty"`
+	Type           string `json:"type"`
+	AccessToken    string `json:"access_token"`
+	RefreshToken   string `json:"refresh_token"`
+	ExpiresAt      int64  `json:"expires_at"` // unix 秒
+	UID            string `json:"uid,omitempty"`
+	Region         string `json:"region,omitempty"`
+	Label          string `json:"label,omitempty"`
 }
 
 type authData struct {

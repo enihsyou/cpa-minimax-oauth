@@ -112,8 +112,6 @@ func buildAuthData(st storage) authData {
 			"refresh_token":            st.RefreshToken,
 			"expires_at":               st.ExpiresAt,
 			"refresh_interval_seconds": interval,
-			// 5 小时额度用尽时，部分模型仍能使用周额度。不要因一次限流冷却整份凭证。
-			"disable_cooling": true,
 		},
 		Attributes: map[string]string{
 			"oauth_provider":           portal,
@@ -121,6 +119,9 @@ func buildAuthData(st storage) authData {
 			"refresh_interval_seconds": interval,
 		},
 		NextRefreshAfter: nextRefreshAt(st),
+	}
+	if st.DisableCooling != nil {
+		auth.Metadata["disable_cooling"] = *st.DisableCooling
 	}
 	// 签到用的 UID 与会员接口返回的 realUserID 用途不同。
 	if st.UID != "" {

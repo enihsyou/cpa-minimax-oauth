@@ -271,7 +271,6 @@ func configurePlugin(request []byte) error {
 		}
 	}
 	cfg := struct {
-		WeeklyCooldown    bool   `yaml:"cooldown-on-weekly-limit"`
 		ShowCreditDetails bool   `yaml:"show-credit-details"`
 		MaxConcurrency    int    `yaml:"max-concurrency"`
 		AutoCheckin       bool   `yaml:"auto-checkin"`
@@ -288,10 +287,6 @@ func configurePlugin(request []byte) error {
 		return fmt.Errorf("max-concurrency must be non-negative")
 	}
 	showCreditDetails.Store(cfg.ShowCreditDetails)
-	weeklyCooldown.Store(cfg.WeeklyCooldown)
-	if !cfg.WeeklyCooldown {
-		weeklyResets.Clear()
-	}
 	inference.setLimit(cfg.MaxConcurrency)
 	setCheckinScheduler(cfg.AutoCheckin, clock)
 	return nil

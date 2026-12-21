@@ -23,7 +23,6 @@ func TestAccountQuota(t *testing.T) {
 	const mplan = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build","op_group_id":"other","token_plan_expires_at":1893456000000,"tp_remains":500,"op_credit_summary":{"total_remaining_amount":"40.25","free_remaining_amount":"0","purchased_remaining_amount":40.25}}}`
 	const token = `{"has_token_plan":true,"subscription_type":"token_plan","token_plan_tier":"Max"}`
 	const failed = `{"statusInfo":{"code":1},"message":"private"}`
-	var remains string
 	for _, tc := range []struct {
 		name, member, credits, wantPlan string
 		wantCredits                     bool
@@ -60,10 +59,6 @@ func TestAccountQuota(t *testing.T) {
 					if req.Header.Get("X-Group-Id") != "personal-group" || req.URL.Host != "platform.minimax.io" || req.URL.Query().Get("business") != "Agent" {
 						t.Error("wrong quota scope")
 					}
-					if remains != "" {
-						body = remains
-						break
-					}
 					body = `{"model_remains":[{"model_name":"video","current_interval_remaining_percent":1},{"model_name":"general","current_interval_remaining_percent":99,"current_weekly_remaining_percent":81,"remains_time":3600000,"weekly_remains_time":86400000}]}`
 				case "/minimax-cloud/api/v1/credit/details":
 					if req.URL.Query().Get("page_size") != "100" {
@@ -79,47 +74,6 @@ func TestAccountQuota(t *testing.T) {
 			})}
 			st := storage{Region: "global", UID: "storage-user", AccessToken: "test-access"}
 			if tc.name == "both" {
-				t.Run("weekly cooldown", func(t *testing.T) {
-					defer func() { remains = ""; weeklyCooldown.Store(false); weeklyResets.Clear() }()
-					request, _ := json.Marshal(quotaFetchRequest{AuthID: "a", StorageJSON: encodeStorage(st)})
-					refresh := func(status int) {
-						remains = fmt.Sprintf(`{"model_remains":[{"model_name":"general","current_interval_status":2,"current_weekly_status":%d,"current_weekly_remaining_percent":0,"weekly_remains_time":3600000}]}`, status)
-						if _, err := handleQuotaFetch(context.Background(), request); err != nil {
-							t.Fatal(err)
-						}
-					}
-					refresh(2)
-					if weeklyLimitError("a") != nil {
-						t.Fatal("enabled by default")
-					}
-					cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("auto-checkin: false\ncooldown-on-weekly-limit: true")})
-					if err := configurePlugin(cfg); err != nil {
-						t.Fatal(err)
-					}
-					refresh(1)
-					if weeklyLimitError("a") != nil {
-						t.Fatal("rounded percentage or 5h exhaustion triggered cooldown")
-					}
-					refresh(2)
-					if weeklyLimitError("b") != nil {
-						t.Fatal("unrelated account cooled")
-					}
-					for _, method := range []string{methodExecutorExecute, methodExecutorExecuteStream} {
-						raw, err := handleMethod(method, []byte(`{"AuthID":"a","Model":"MiniMax-M4"}`))
-						var e envelope
-						if err != nil || json.Unmarshal(raw, &e) != nil || e.OK || e.Error == nil || e.Error.Code != "force_cooldown" || e.Error.HTTPStatus != 429 || e.Error.RetryAfterSeconds != 3600 || strings.Contains(string(raw), "credential_scoped") {
-							t.Fatalf("%s: %s %v", method, raw, err)
-						}
-					}
-					refresh(1)
-					if weeklyLimitError("a") != nil {
-						t.Fatal("quota recovered")
-					}
-					weeklyResets.Store("a", time.Now().Add(-time.Second))
-					if weeklyLimitError("a") != nil {
-						t.Fatal("expired cooldown")
-					}
-				})
 				compact, err := fetchQuota(context.Background(), st)
 				if err != nil || len(compact.Summary) != 1 || compact.Summary[0].Key != "credits_expiring_7d" || len(compact.Groups) != 2 {
 					t.Fatalf("compact quota: %+v %v", compact, err)
@@ -220,14 +174,11 @@ func TestExhaustedIntervalKeepsWeeklyQuota(t *testing.T) {
 	if len(b) != 2 || b[0].RemainingFraction != 0 || b[1].Window != "weekly" || b[1].RemainingFraction != .64 {
 		t.Fatalf("windows: %+v", b)
 	}
-	if buildAuthData(storage{}).Metadata["disable_cooling"] != true {
-		t.Fatal("credential cooling enabled")
-	}
 }
 
 func TestResetCardsDisplayAndManualReset(t *testing.T) {
 	old := httpClient
-	t.Cleanup(func() { httpClient = old; weeklyCooldown.Store(false); weeklyResets.Clear() })
+	t.Cleanup(func() { httpClient = old })
 
 	descRaw, err := handleMethod(methodQuotaDescribe, nil)
 	if err != nil {
@@ -307,10 +258,8 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 		t.Fatalf("missing reset card quota display: summary=%+v groups=%+v", got.Summary, got.Groups)
 	}
 
-	// 成功核销最早到期的一张卡，且只调一次，并清除周冷却缓存。
-	weeklyCooldown.Store(true)
-	weeklyResets.Store("auth-1", time.Now().Add(time.Hour))
-	reqBytes, _ := json.Marshal(quotaFetchRequest{AuthID: "auth-1", StorageJSON: encodeStorage(st)})
+	// 成功核销最早到期的一张卡，且只调一次。
+	reqBytes, _ := json.Marshal(quotaFetchRequest{StorageJSON: encodeStorage(st)})
 	raw, err := handleMethod(methodQuotaReset, reqBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -324,9 +273,6 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 	}
 	if useCalls != 1 || gotUseBody["source_type"] != "CHECKIN" || gotUseBody["out_biz_no"] != "biz-soon" {
 		t.Fatalf("wrong reset use call: calls=%d body=%+v", useCalls, gotUseBody)
-	}
-	if weeklyLimitError("auth-1") != nil {
-		t.Fatal("weekly cooldown was not cleared after reset")
 	}
 
 	// 非 SUCCESS outcome 不重试且返回 Success=false。

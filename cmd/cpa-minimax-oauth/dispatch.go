@@ -107,9 +107,6 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if err := json.Unmarshal(request, &req); err != nil {
 			return nil, err
 		}
-		if cooldown := weeklyLimitError(req.AuthID); cooldown != nil {
-			return json.Marshal(envelope{Error: cooldown})
-		}
 		result, failure := execute(req, method == methodExecutorExecuteStream)
 		if failure != nil {
 			return json.Marshal(envelope{Error: failure})
@@ -158,7 +155,6 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-oauth",
 			Logo:             pluginLogo,
 			ConfigFields: []configField{
-				{Name: "cooldown-on-weekly-limit", Type: "boolean", Default: false, Description: "刷新额度确认周额度耗尽后，下次请求时按模型冷却至周重置。期间也会阻止免费和付费积分。"},
 				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "刷新额度时展示免费、付费、消耗、累计、批次等明细及 tp_remains。"},
 				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，结果写入 CPA 日志并展示在额度视图。"},

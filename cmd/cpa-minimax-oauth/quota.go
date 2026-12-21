@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -17,29 +16,6 @@ import (
 // ---------------------------------------------------------------- quota
 
 var showCreditDetails atomic.Bool
-var weeklyCooldown atomic.Bool
-var weeklyResets sync.Map // CPA AuthID -> time.Time
-
-func weeklyLimitError(authID string) *envelopeError {
-	if !weeklyCooldown.Load() {
-		return nil
-	}
-	reset, ok := weeklyResets.Load(authID)
-	if !ok {
-		return nil
-	}
-	seconds := int(math.Ceil(time.Until(reset.(time.Time)).Seconds()))
-	if seconds <= 0 {
-		weeklyResets.CompareAndDelete(authID, reset)
-		return nil
-	}
-	// 不设置 credential_scoped，CPA 只冷却当前请求的模型。
-	return &envelopeError{
-		Code: "force_cooldown", HTTPStatus: http.StatusTooManyRequests,
-		RetryAfterSeconds: seconds,
-		Message:           "MiniMax weekly quota exhausted; cooldown-on-weekly-limit is enabled",
-	}
-}
 
 type quotaDescribeResponse struct {
 	SupportedProviders []string `json:"supported_providers,omitempty"`
@@ -49,7 +25,6 @@ type quotaDescribeResponse struct {
 
 type quotaFetchRequest struct {
 	AuthIndex   string            `json:"auth_index"`
-	AuthID      string            `json:"auth_id"`
 	Provider    string            `json:"provider"`
 	StorageJSON []byte            `json:"storage_json,omitempty"`
 	Metadata    map[string]any    `json:"metadata,omitempty"`
@@ -84,12 +59,10 @@ type quotaSubscription struct {
 }
 
 type quotaFetchResponse struct {
-	weeklyReset   time.Time
-	weeklyChecked bool
-	resetCards    []resetCard
-	Subscription  *quotaSubscription `json:"subscription,omitempty"`
-	Summary       []quotaMetric      `json:"summary,omitempty"`
-	Groups        []quotaGroup       `json:"groups,omitempty"`
+	resetCards   []resetCard
+	Subscription *quotaSubscription `json:"subscription,omitempty"`
+	Summary      []quotaMetric      `json:"summary,omitempty"`
+	Groups       []quotaGroup       `json:"groups,omitempty"`
 }
 
 type quotaResetResponse struct {
@@ -139,9 +112,6 @@ func handleQuotaReset(ctx context.Context, request []byte) (any, error) {
 	}
 	switch outcome {
 	case "SUCCESS", "OK":
-		if req.AuthID != "" {
-			weeklyResets.Delete(req.AuthID)
-		}
 		return quotaResetResponse{Success: true, Message: "已使用 1 张重置卡，套餐额度已重置"}, nil
 	case "REPLAYED":
 		return quotaResetResponse{Success: false, Message: "该重置卡已使用过，未重复重置"}, nil
@@ -169,13 +139,6 @@ func handleQuotaFetch(ctx context.Context, request []byte) (any, error) {
 	if err == nil {
 		if metric := checkinQuotaMetric(req.AuthIndex, time.Now()); metric != nil {
 			out.Summary = append(out.Summary, *metric)
-		}
-	}
-	if weeklyCooldown.Load() && req.AuthID != "" && err == nil {
-		if out.weeklyReset.After(time.Now()) {
-			weeklyResets.Store(req.AuthID, out.weeklyReset)
-		} else if out.weeklyChecked {
-			weeklyResets.Delete(req.AuthID)
 		}
 	}
 	return out, err

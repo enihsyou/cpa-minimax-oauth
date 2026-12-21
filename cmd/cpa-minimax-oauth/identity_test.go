@@ -133,3 +133,15 @@ func TestDevicePollSessionLifetime(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialCoolingOverride(t *testing.T) {
+	if _, ok := buildAuthData(storage{}).Metadata["disable_cooling"]; ok {
+		t.Fatal("unexpected credential cooling override")
+	}
+	for _, disabled := range []bool{true, false} {
+		auth := buildAuthData(storage{DisableCooling: &disabled})
+		if auth.Metadata["disable_cooling"] != disabled {
+			t.Fatalf("lost disable_cooling=%t", disabled)
+		}
+	}
+}
