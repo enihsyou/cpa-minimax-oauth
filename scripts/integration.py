@@ -242,7 +242,15 @@ class MiniMax(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if self.path.endswith("/messages"):
             self.send_header("X-Session-Id", "upstream-session")
-            self.send_header("X-Private-Test", "private")
+            if session := self.headers.get("X-Mavis-Session-Id"):
+                self.send_header("X-Mavis-Session-Id", session)
+            self.send_header("X-Future-Field", "first")
+            self.send_header("X-Future-Field", "second")
+            self.send_header("Authorization", "Bearer test")
+            self.send_header("X-Api-Key", "test")
+            self.send_header("Set-Cookie", "test=value")
+            self.send_header("Connection", "X-Local-Test")
+            self.send_header("X-Local-Test", "local")
         if code == 429:
             self.send_header("Retry-After", "40")
         self.end_headers()
@@ -287,7 +295,10 @@ def exercise(port, admin, key, log, proxy):
         resp = conn.getresponse()
         if body and b"mavis-context" in body:
             assert resp.getheader("X-Session-Id") == "upstream-session", resp.getheaders()
-            assert not resp.getheader("X-Private-Test")
+            assert resp.getheader("X-Mavis-Session-Id") == "mvs_test"
+            assert resp.getheader("X-Future-Field") == "first, second"
+            for name in ("Authorization", "X-Api-Key", "Set-Cookie", "X-Local-Test"):
+                assert not resp.getheader(name), name
         data = resp.read()
         conn.close()
         assert resp.status == expected, (path, resp.status, data[:300])

@@ -80,10 +80,18 @@ func execute(req executorRequest, stream bool) (any, *envelopeError) {
 }
 
 func responseHeaders(contentType string, upstream http.Header) http.Header {
-	h := http.Header{"Content-Type": {contentType}}
-	if id := upstream.Get("X-Session-Id"); id != "" {
-		h.Set("X-Session-Id", id)
+	// CPA 负责逐跳字段和下游透传策略，凭证不进入响应头透传链路。
+	h := make(http.Header, len(upstream)+1)
+	for name, values := range upstream {
+		key := http.CanonicalHeaderKey(name)
+		switch key {
+		case "Content-Type", "Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie",
+			"X-Api-Key", "Api-Key", "X-Auth-Token", "X-Access-Token", "X-Refresh-Token":
+			continue
+		}
+		h[key] = append(h[key], values...)
 	}
+	h.Set("Content-Type", contentType)
 	return h
 }
 
