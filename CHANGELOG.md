@@ -10,19 +10,17 @@
 
 ### 与 MiniMax Code 0.9.1 对齐
 
-- 国内站和国际站的模型推理、模型目录、账号查询和签到分别改用 `code.minimax.cn` 和 `code.minimax.io`，跟随 0.8.9 起的默认地址。OAuth 登录、刷新和开放平台额度查询的域名保持不变。
-- 签到前从账号接口获取 `realUserID`，保留大小写，按包含 `/minimax-cloud/api/v1` 的完整路径和查询串计算签名。获取身份失败时跳过本次领取，按原计划重试。
-- 签到请求的 `desktop_version` 更新为 `0.9.1`，`device_platform` 保持 `web`。账号、积分和套餐额度查询改用 `device_platform=mcode`。
-- 签到和账号查询按运行平台填写 `os_name`，并使用 `client=mcode` 和 `browser_name=mcode`。
-- 模型目录请求不再显式设置 `User-Agent` 和 `X-Mavis-Agent-Id`。
+- 推理、模型目录、账号查询和签到改用国内站 `code.minimax.cn` 或国际站 `code.minimax.io`。OAuth 和开放平台额度查询域名不变。
+- 更新请求头和客户端标识，签到和账号查询按实际运行平台上报系统类型。
+- 签到使用账号接口返回的 `realUserID`，保留原始大小写，签名涵盖完整路径和查询参数。
 
-### 变更
+### 其他变更
 
-- 推理和 Token 计数请求保留下游传入的 Mavis 会话 ID、轮次 ID、轮次阶段、代理 ID 和时区偏移。缺少会话或轮次 ID 时不自行生成。
-- 开启 CPA 的 `requests.passthrough-headers` 后，成功响应可透传 `X-Session-Id`、`X-Mavis-Session-Id` 等上游业务头，保留多值字段。插件过滤常见凭证字段，逐跳字段和下游传输由 CPA 处理。
-- 旧版开启 `cooldown-on-weekly-limit` 后，插件会在确认周额度用尽时拦截请求，连免费积分也无法使用。新版移除了这个开关，继续转发请求，由 MiniMax 按模型规则使用免费积分。是否允许使用付费积分，请在 MiniMax 管理后台设置。
-- 认证文件的模型列表中，类型标签（`type`）从 `chat` 改为 `minimax`，模型 ID 和调用方式保持不变。
-- 自动签到默认时间从北京时间 `10:00` 调整为 `00:00`，已配置的 `checkin-time` 保持不变。
+- 推理和 Token 计数透传已有的 Mavis 会话、轮次、代理和时区信息，不自行生成会话或轮次 ID。
+- 开启 `requests.passthrough-headers` 后，CPA 可透传成功响应中的 `X-Session-Id`、`X-Mavis-Session-Id` 等业务头。
+- 移除 `cooldown-on-weekly-limit`。周额度用尽后继续转发请求，由 MiniMax 按模型规则使用免费积分。是否使用付费积分由后台设置决定。
+- 认证文件中的模型类型从 `chat` 改为 `minimax`，模型 ID 和调用方式不变。
+- 自动签到默认时间从北京时间 `10:00` 提前至 `00:00`，已设置的 `checkin-time` 不受影响。
 
 ## [0.7.1] - 2026-12-21
 
