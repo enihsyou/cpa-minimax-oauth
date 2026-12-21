@@ -25,7 +25,7 @@ func TestOAuthPortal(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := resp.Result
-	if r.Identifier != "minimax-code" || len(r.Providers) != 1 || r.Providers[0] != "minimax" || len(r.Entries) != 2 || r.Entries[0].Identifier != r.Identifier || r.Entries[0].Name != "MiniMax Code OAuth" || r.Entries[1].Identifier != "minimax-code-global" || r.Entries[1].Name != "MiniMax Code Global OAuth" {
+	if r.Identifier != "minimax-code" || len(r.Providers) != 1 || r.Providers[0] != "minimax" || len(r.Entries) != 2 || r.Entries[0].Identifier != r.Identifier || r.Entries[0].Name != "MiniMax Code OAuth" || r.Entries[1].Identifier != "minimax-code-global" || r.Entries[1].Name != "MiniMax Code 国际版 OAuth" {
 		t.Fatalf("unexpected portal: %s", raw)
 	}
 }
