@@ -53,7 +53,7 @@ plugins:
       show-credit-details: false
       cooldown-on-weekly-limit: false
       auto-checkin: true
-      checkin-time: "10:00"
+      checkin-time: "00:00"
 ```
 
 `max-concurrency` 控制每份凭证的并发推理请求数，默认值 `0` 不限制并发。设为正整数后，超过上限的请求排队等待。流式请求直到流结束才释放名额，签到和额度查询不占用名额。

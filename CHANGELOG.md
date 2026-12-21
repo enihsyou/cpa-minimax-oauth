@@ -2,6 +2,10 @@
 
 本文件记录 `cpa-minimax-oauth` 自 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/releases/tag/v0.6.1)（`b50bf092`）分叉独立维护以来的主要变更。
 
+## 未发布
+
+- 自动签到默认时间从北京时间 `10:00` 调整为 `00:00`，已配置的 `checkin-time` 保持不变。
+
 ## [0.7.1] - 2026-12-21
 
 ### 新增

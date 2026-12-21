@@ -422,7 +422,6 @@ plugins:
     cpa-minimax-oauth:
       enabled: true
       auto-checkin: true
-      checkin-time: "00:00"
       cooldown-on-weekly-limit: true
       max-concurrency: 1
 """)

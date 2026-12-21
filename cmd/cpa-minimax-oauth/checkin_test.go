@@ -78,7 +78,7 @@ func TestCheckinTimeReconfigure(t *testing.T) {
 		_, err := handleMethod(methodPluginReconfigure, req)
 		return err
 	}
-	if err := apply(""); err != nil || schedulerTime != "10:00" {
+	if err := apply(""); err != nil || schedulerTime != "00:00" {
 		t.Fatal("missing default", err)
 	}
 	old := schedulerDone
@@ -95,6 +95,17 @@ func TestCheckinTimeReconfigure(t *testing.T) {
 		if apply("checkin-time: '"+value+"'") == nil || schedulerDone != current {
 			t.Fatalf("invalid time %q changed schedule", value)
 		}
+	}
+}
+
+func TestDefaultCheckinAtBeijingMidnight(t *testing.T) {
+	clock, _ := time.Parse("15:04", defaultCheckinTime)
+	midnight := time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)
+	if got := checkinDelay(midnight.Add(-time.Second), clock, "2026-12-20"); got != time.Second {
+		t.Fatalf("before midnight: got %s", got)
+	}
+	if got := checkinDelay(midnight, clock, "2026-12-20"); got != 0 {
+		t.Fatalf("at midnight: got %s", got)
 	}
 }
 
