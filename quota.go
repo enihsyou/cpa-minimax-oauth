@@ -199,7 +199,7 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	if !detailed {
 		// 明细查询失败时没有积分条，保留会员接口给出的余额。
 		out.Summary = slices.DeleteFunc(out.Summary, func(m quotaMetric) bool {
-			return m.Key == "credits_free" || m.Key == "credits_paid"
+			return m.Key == "credits_free" || m.Key == "credits_paid" || m.Key == "tp_remains"
 		})
 	}
 	if creditErr != nil {

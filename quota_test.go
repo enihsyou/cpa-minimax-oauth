@@ -119,13 +119,12 @@ func TestAccountQuota(t *testing.T) {
 					}
 				})
 				compact, err := fetchQuota(context.Background(), st)
-				if err != nil || len(compact.Summary) != 2 || compact.Summary[0].Key != "credits_expiring_7d" ||
-					compact.Summary[1].Key != "token_remaining" || len(compact.Groups) != 2 {
+				if err != nil || len(compact.Summary) != 1 || compact.Summary[0].Key != "credits_expiring_7d" || len(compact.Groups) != 2 {
 					t.Fatalf("compact quota: %+v %v", compact, err)
 				}
 				tc.credits = partial
 				fallback, err := fetchQuota(context.Background(), st)
-				if err != nil || len(fallback.Summary) != 2 || fallback.Summary[0].Key != "credits" {
+				if err != nil || len(fallback.Summary) != 1 || fallback.Summary[0].Key != "credits" {
 					t.Fatalf("missing balance without credit bar: %+v %v", fallback, err)
 				}
 				tc.credits = complete
@@ -171,7 +170,7 @@ func TestAccountQuota(t *testing.T) {
 					t.Fatalf("missing credit metrics: %s", raw)
 				}
 				last := got.Summary[len(got.Summary)-1]
-				if last.Key != "token_remaining" || last.Label != "预估 Token 余量" || last.Value != 500 || last.Unit != "" {
+				if last.Key != "tp_remains" || last.Label != "tp_remains" || last.Value != 500 || last.Unit != "" {
 					t.Fatalf("expected raw tp_remains after credits: %s", raw)
 				}
 			}
