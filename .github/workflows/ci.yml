@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26"
+      - name: audit
+        run: bash scripts/audit.sh
       - name: vet
         run: go vet ./...
       - run: go test -race -count=1 ./...
