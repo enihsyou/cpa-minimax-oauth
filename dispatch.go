@@ -75,8 +75,8 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			"identifiers":          []string{portalCN, portalGlobal},
 			"credential_providers": []string{providerKey},
 			"entries": []map[string]string{
-				{"identifier": portalCN, "name": "MiniMax Code"},
-				{"identifier": portalGlobal, "name": "MiniMax Code Global"},
+				{"identifier": portalCN, "name": "MiniMax Code OAuth"},
+				{"identifier": portalGlobal, "name": "MiniMax Code Global OAuth"},
 			},
 		})
 	case methodAuthParse:

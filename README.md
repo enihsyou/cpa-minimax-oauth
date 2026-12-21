@@ -31,7 +31,7 @@ plugins:
 
 ### 登录 MiniMax
 
-在 CPA 管理面板打开 **OAuth 登录**，国内站选 **MiniMax Code**（`minimax-code`），国际站选 **MiniMax Code Global**（`minimax-code-global`）。按提示打开验证页面并完成设备授权。授权完成后，在凭证列表中确认 `minimax` 账号处于启用状态。
+在 CPA 管理面板打开 **OAuth 登录**，国内站选 **MiniMax Code OAuth**（`minimax-code`），国际站选 **MiniMax Code Global OAuth**（`minimax-code-global`）。按提示打开验证页面并完成设备授权。授权完成后，在凭证列表中确认 `minimax` 账号处于启用状态。
 
 网关可以独立登录，无需在服务器上安装 MiniMax Code。请勿从电脑复制 MCode 的令牌给网关共用，刷新令牌轮换时，另一个客户端可能失去登录态。
 
