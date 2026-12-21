@@ -23,6 +23,9 @@ EXCLUSIVE = "Catalog-Only"
 class MiniMax(BaseHTTPRequestHandler):
     started = threading.Event()
     disconnected = threading.Event()
+    hold_started = threading.Event()
+    hold_release = threading.Event()
+    lock = threading.Lock()
     calls: ClassVar[list[str]] = []
 
     def log_message(self, *args):
@@ -34,7 +37,8 @@ class MiniMax(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         path = url.path
-        self.calls.append(path)
+        with self.lock:
+            self.calls.append(path)
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if path.endswith("/models"):
             if self.server.fallback:
@@ -45,6 +49,15 @@ class MiniMax(BaseHTTPRequestHandler):
                 "Nontext-Model": {"modalities": {"output": ["video"]}},
             }
             return self.reply({"providers": [{"providerId": "minimax", "config": {"models": models}}]})
+        if path.endswith("/messages/count_tokens"):
+            token = self.headers.get("Authorization")
+            if token not in ("Bearer fake", "Bearer renewed"):
+                return self.reply({}, 403)
+            with self.lock:
+                self.server.count_payloads.append(json.loads(data))
+            if b"count-fail" in data:
+                return self.reply({"error": {"message": "unavailable"}}, 500)
+            return self.reply({"input_tokens": 199})
         if path.endswith("/messages"):
             token = self.headers.get("Authorization")
             if token not in ("Bearer fake", "Bearer renewed"):
@@ -55,6 +68,18 @@ class MiniMax(BaseHTTPRequestHandler):
                 if not self.connection.recv(1):
                     self.disconnected.set()
                 return
+            if b"hold" in data:
+                self.hold_started.set()
+                self.hold_release.wait(8)
+            if b"queued" in data:
+                with self.lock:
+                    self.server.queued_seen = True
+            if b"flaky" in data:
+                with self.lock:
+                    self.server.flaky_calls += 1
+                    attempt = self.server.flaky_calls
+                if attempt == 1:
+                    return self.reply({"error": {"message": "overloaded"}}, 503)
             if b"refresh" in data and token == "Bearer fake":
                 return self.reply({"error": {"type": "authentication_error", "message": "expired"}}, 401)
             if b"busy" in data:
@@ -94,6 +119,102 @@ class MiniMax(BaseHTTPRequestHandler):
                     ],
                 }
             )
+        if path.endswith("/v1/api/user/info"):
+            return self.reply(
+                {
+                    "statusInfo": {"code": 0},
+                    "data": {"userInfo": {"realUserID": "uid_test", "subUserName": "demo"}},
+                }
+            )
+        if path.endswith("/matrix/api/v1/user/get_user_extra_info"):
+            return self.reply(
+                {
+                    "statusInfo": {"code": 0},
+                    "data": {
+                        "workspaces": [
+                            {
+                                "workspace_type": 0,
+                                "workspace_id": 1001,
+                                "has_token_plan": True,
+                                "op_group_id": "grp_test",
+                                "subscription_type": "mplan",
+                                "token_plan_tier": "Pro",
+                                "token_plan_combo_id": "pro",
+                            }
+                        ]
+                    },
+                }
+            )
+        if path.endswith("/matrix/api/v1/commerce/get_membership_info"):
+            return self.reply(
+                {
+                    "statusInfo": {"code": 0},
+                    "data": {
+                        "has_token_plan": True,
+                        "op_group_id": "grp_test",
+                        "subscription_type": "mplan",
+                        "token_plan_tier": "Pro",
+                        "token_plan_combo_id": "pro",
+                        "token_plan_expires_at": 2145000000000,
+                    },
+                }
+            )
+        if path.endswith("/v1/api/openplatform/coding_plan/remains"):
+            weekly_status = 2 if self.server.weekly_exhausted else 1
+            weekly_pct = 0 if self.server.weekly_exhausted else 60
+            return self.reply(
+                {
+                    "base_resp": {"status_code": 0},
+                    "model_remains": [
+                        {
+                            "model_name": "general",
+                            "current_interval_status": 1,
+                            "current_interval_remaining_percent": 80,
+                            "remains_time": 1800000,
+                            "current_weekly_status": weekly_status,
+                            "current_weekly_remaining_percent": weekly_pct,
+                            "weekly_remains_time": 3600000,
+                        }
+                    ],
+                }
+            )
+        if path.endswith("/backend/account/reset_card/list"):
+            now_ms = int(time.time() * 1000)
+            return self.reply(
+                {
+                    "base_resp": {"status_code": 0},
+                    "data": {
+                        "total": 3,
+                        "cards": [
+                            {
+                                "card_id": "c_later",
+                                "source_type": "ACTIVITY",
+                                "out_biz_no": "later_biz",
+                                "expire_time": now_ms + 7200_000,
+                                "create_time": now_ms - 1000,
+                            },
+                            {
+                                "card_id": "c_soon",
+                                "source_type": "ACTIVITY",
+                                "out_biz_no": "soon_biz",
+                                "expire_time": now_ms + 3600_000,
+                                "create_time": now_ms - 2000,
+                            },
+                            {
+                                "card_id": "c_expired",
+                                "source_type": "ACTIVITY",
+                                "out_biz_no": "expired_biz",
+                                "expire_time": now_ms - 60_000,
+                                "create_time": now_ms - 90_000,
+                            },
+                        ],
+                    },
+                }
+            )
+        if path.endswith("/backend/account/reset_card/use"):
+            with self.lock:
+                self.server.reset_uses.append(json.loads(data))
+            return self.reply({"base_resp": {"status_code": 0}, "data": {"outcome": "SUCCESS"}})
         self.reply({})
 
     do_POST = do_GET
@@ -127,14 +248,16 @@ def build(work):
     )
 
 
-def exercise(port, admin, key, log, fallback):
-    def request(path, body=None, expected=200):
+def exercise(port, admin, key, log, proxy):
+    fallback = proxy.fallback
+
+    def request(path, body=None, expected=200, method=None):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         headers = {
             "Authorization": "Bearer " + (admin if path.startswith("/v8/") else key),
             "Content-Type": "application/json",
         }
-        conn.request("POST" if body else "GET", path, body, headers)
+        conn.request(method or ("POST" if body is not None else "GET"), path, body, headers)
         if body and b"cancel" in body:
             assert MiniMax.started.wait(5), "upstream did not receive request"
             conn.close()
@@ -146,8 +269,9 @@ def exercise(port, admin, key, log, fallback):
         assert resp.status == expected, (path, resp.status, data[:300])
         return data
 
-    def management(path):
-        return json.loads(request("/v8/management/" + path))
+    def management(path, payload=None, expected=200, method=None):
+        body = json.dumps(payload).encode() if payload is not None else None
+        return json.loads(request("/v8/management/" + path, body, expected, method))
 
     for _ in range(100):
         try:
@@ -163,6 +287,7 @@ def exercise(port, admin, key, log, fallback):
     assert any(p.endswith("/models") for p in MiniMax.calls)
     if fallback:
         assert "MiniMax-M3" in ids and EXCLUSIVE not in ids, ids
+        assert "minimax catalog fallback region=cn status=503 reason=http_status" in log.read_text()
         return
     assert not {"Disabled-Model", "Nontext-Model"} & ids, ids
     (plugin,) = management("plugins")["plugins"]
@@ -171,23 +296,36 @@ def exercise(port, admin, key, log, fallback):
     assert not plugin.get("management_routes")
     for name in ("minimax", "minimax-code", "minimax-code-global"):
         assert MODEL in json.dumps(management("routing/model-definitions/" + name))
-    quota = management("plugins/cpa-minimax-oauth/quota?auth_index=" + files[0]["auth_index"])
-    bucket = quota["groups"][0]["buckets"][0]
-    assert bucket["remainingFraction"] == 0.6 and "12 积分" in bucket["description"]
+    auth_index = files[0]["auth_index"]
+    quota = management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
+    groups = {g["displayName"]: g for g in quota["groups"]}
+    assert quota["subscription"]["plan"] == "M Plan Pro"
+    assert groups["积分"]["buckets"][0]["remainingFraction"] == 0.6
+    assert "12 积分" in groups["积分"]["buckets"][0]["description"]
+    assert "可用 2 张" in groups["重置卡"]["buckets"][0]["description"]
+    assert any(m["key"] == "reset_cards" and m["value"] == 2 for m in quota["summary"])
 
-    def message(text, stream=False, status=200, suffix=""):
-        body = json.dumps(
-            {
-                "model": MODEL,
-                "stream": stream,
-                "max_tokens": 5,
-                "messages": [{"role": "user", "content": text}],
-            }
-        ).encode()
-        return request("/v1/messages" + suffix, body, status)
+    def message_body(text, stream=False, extra=None):
+        payload = {
+            "model": MODEL,
+            "stream": stream,
+            "max_tokens": 5,
+            "messages": [{"role": "user", "content": text}],
+        }
+        if extra:
+            payload.update(extra)
+        return json.dumps(payload).encode()
 
-    assert json.loads(message("hello", suffix="/count_tokens"))["input_tokens"] == 5
-    assert not any(p.endswith("/count_tokens") for p in MiniMax.calls)
+    def message(text, stream=False, status=200, suffix="", extra=None):
+        return request("/v1/messages" + suffix, message_body(text, stream, extra), status)
+
+    assert json.loads(message("hello", suffix="/count_tokens", extra={"system": "be brief"}))["input_tokens"] == 199
+    assert any(p.endswith("/messages/count_tokens") for p in MiniMax.calls)
+    first_count = proxy.count_payloads[0]
+    assert first_count["stream"] is False and "max_tokens" not in first_count
+    assert first_count["system"] == [{"type": "text", "text": "be brief"}]
+    assert json.loads(message("count-fail", suffix="/count_tokens"))["input_tokens"] == 0
+
     for stream in (False, True):
         MiniMax.started.clear()
         MiniMax.disconnected.clear()
@@ -196,14 +334,63 @@ def exercise(port, admin, key, log, fallback):
         message("fallback-model", stream, 400)
     assert json.loads(message("hello"))["content"][0]["text"] == "ok"
     assert b"message_stop" in message("hello", True)
+    assert json.loads(message("flaky"))["content"][0]["text"] == "ok"
+    assert proxy.flaky_calls == 2
     assert json.loads(message("refresh"))["id"] == "msg_test"
     assert sum(p.endswith("/oauth2/token") for p in MiniMax.calls) == 1
+
+    # max-concurrency: 1 — second request queues and cancels cleanly on disconnect.
+    MiniMax.hold_started.clear()
+    MiniMax.hold_release.clear()
+    holder_out = {}
+
+    def run_holder():
+        holder_out["resp"] = json.loads(message("hold"))
+
+    holder = threading.Thread(target=run_holder)
+    holder.start()
+    assert MiniMax.hold_started.wait(5), "hold request did not reach upstream"
+    queued = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    queued.request(
+        "POST",
+        "/v1/messages",
+        message_body("queued"),
+        {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+    )
+    time.sleep(0.2)
+    queued.close()
+    time.sleep(0.8)
+    MiniMax.hold_release.set()
+    holder.join(timeout=8)
+    assert holder_out["resp"]["content"][0]["text"] == "ok"
+    assert not proxy.queued_seen, "queued request bypassed concurrency limit"
+
+    # cooldown-on-weekly-limit + manual quota.reset via reset card
+    proxy.weekly_exhausted = True
+    management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
+    messages_before = sum(p.endswith("/messages") for p in MiniMax.calls)
+    message("hello", status=429)
+    assert sum(p.endswith("/messages") for p in MiniMax.calls) == messages_before
+    reset_resp = management(
+        "plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index,
+        method="DELETE",
+    )
+    assert reset_resp["status"] == "ok", reset_resp
+    assert proxy.reset_uses == [{"source_type": "ACTIVITY", "out_biz_no": "soon_biz"}], proxy.reset_uses
+    proxy.weekly_exhausted = False
+    assert json.loads(message("hello"))["content"][0]["text"] == "ok"
+
     message("busy", True, 429)
     for _ in range(250):
         if "minimax checkin claimed=1 already=0 failed=0 points=25 attempt=1/4 done" in log.read_text():
-            return
+            break
         time.sleep(0.1)
-    raise AssertionError("missing check-in result")
+    else:
+        raise AssertionError("missing check-in result")
+    quota_after = management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
+    groups_after = {g["displayName"]: g for g in quota_after["groups"]}
+    assert "已签到，获得 25 积分" in groups_after["自动签到"]["buckets"][0]["description"]
+    assert any(m["key"] == "checkin_points" and m["value"] == 25 for m in quota_after["summary"])
 
 
 def main(binary, work, proxy):
@@ -236,6 +423,8 @@ plugins:
       enabled: true
       auto-checkin: true
       checkin-time: "00:00"
+      cooldown-on-weekly-limit: true
+      max-concurrency: 1
 """)
     (work / "auth/test.json").write_text(
         json.dumps(
@@ -258,7 +447,7 @@ plugins:
             stderr=subprocess.STDOUT,
         )
         try:
-            exercise(port, admin, key, log, proxy.fallback)
+            exercise(port, admin, key, log, proxy)
         except Exception:
             print(MiniMax.calls, log.read_text()[-1800:])
             raise
@@ -280,4 +469,9 @@ if __name__ == "__main__":
             ThreadingHTTPServer(("127.0.0.1", 0), MiniMax) as server,
         ):
             server.fallback = fallback
+            server.flaky_calls = 0
+            server.queued_seen = False
+            server.weekly_exhausted = False
+            server.reset_uses = []
+            server.count_payloads = []
             main(Path(sys.argv[1]).resolve(), Path(tmp), server)
