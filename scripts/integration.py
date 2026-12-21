@@ -18,6 +18,13 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "MiniMax-M4"
 EXCLUSIVE = "Catalog-Only"
+MAVIS_HEADERS = {
+    "X-Mavis-Session-Id": "mvs_test",
+    "X-Mavis-Turn-Id": "turn_test",
+    "X-Mavis-Turn-Phase": "test",
+    "X-Mavis-Agent-Id": "worker",
+    "X-Mavis-Timezone-Offset": "-18000",
+}
 
 
 class MiniMax(BaseHTTPRequestHandler):
@@ -40,6 +47,12 @@ class MiniMax(BaseHTTPRequestHandler):
         with self.lock:
             self.calls.append(path)
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if b"mavis-context" in data:
+            assert all(self.headers.get(k) == v for k, v in MAVIS_HEADERS.items())
+            assert not self.headers.get("X-Mavis-Unknown")
+            assert self.headers.get("X-Api-Key") == "sk-xxx"
+        elif path.endswith("/messages"):
+            assert not self.headers.get("X-Mavis-Session-Id") and not self.headers.get("X-Mavis-Turn-Id")
         if path.endswith("/models"):
             if self.server.fallback:
                 return self.reply({}, 503)
@@ -227,6 +240,9 @@ class MiniMax(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if self.path.endswith("/messages"):
+            self.send_header("X-Session-Id", "upstream-session")
+            self.send_header("X-Private-Test", "private")
         if code == 429:
             self.send_header("Retry-After", "40")
         self.end_headers()
@@ -259,6 +275,9 @@ def exercise(port, admin, key, log, proxy):
             "Authorization": "Bearer " + (admin if path.startswith("/v8/") else key),
             "Content-Type": "application/json",
         }
+        if body and b"mavis-context" in body:
+            headers.update(MAVIS_HEADERS)
+            headers["X-Mavis-Unknown"] = "private"
         conn.request(method or ("POST" if body is not None else "GET"), path, body, headers)
         if body and b"cancel" in body:
             assert MiniMax.started.wait(5), "upstream did not receive request"
@@ -266,6 +285,9 @@ def exercise(port, admin, key, log, proxy):
             assert MiniMax.disconnected.wait(5), "upstream operation was not cancelled"
             return
         resp = conn.getresponse()
+        if body and b"mavis-context" in body:
+            assert resp.getheader("X-Session-Id") == "upstream-session", resp.getheaders()
+            assert not resp.getheader("X-Private-Test")
         data = resp.read()
         conn.close()
         assert resp.status == expected, (path, resp.status, data[:300])
@@ -336,6 +358,8 @@ def exercise(port, admin, key, log, proxy):
     assert json.loads(message("count-fail", suffix="/count_tokens"))["input_tokens"] == 0
 
     for stream in (False, True):
+        message("mavis-context", stream)
+        request("/v1/chat/completions", message_body("mavis-context", stream))
         MiniMax.started.clear()
         MiniMax.disconnected.clear()
         message("cancel", stream)
@@ -428,6 +452,7 @@ management:
 access:
   api-keys: ["{key}"]
 requests:
+  passthrough-headers: true
   proxy-url: "http://127.0.0.1:{proxy.server_port}"
 oauth:
   auth-dir: "{work}/auth"

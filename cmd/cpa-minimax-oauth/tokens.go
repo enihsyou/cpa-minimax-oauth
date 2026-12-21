@@ -28,7 +28,7 @@ func handleExecutorCountTokens(request []byte) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), callbackKey{}, req.HostCallbackID), countTokensTimeout)
 	defer cancel()
-	httpReq, err := newCountTokensRequest(ctx, st.Region, st.AccessToken, body)
+	httpReq, err := newMavisLLMRequest(ctx, countTokensURL(st.Region), st.AccessToken, "application/json", body, req.Headers)
 	if err != nil {
 		return countTokensResponse(0), nil
 	}
@@ -46,7 +46,9 @@ func handleExecutorCountTokens(request []byte) (any, error) {
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) != nil || out.InputTokens <= 0 {
 		return countTokensResponse(0), nil
 	}
-	return countTokensResponse(out.InputTokens), nil
+	result := countTokensResponse(out.InputTokens)
+	result.Headers = responseHeaders("application/json", resp.Header)
+	return result, nil
 }
 
 func countTokensResponse(n int) executorResponse {

@@ -57,39 +57,52 @@ func execute(req executorRequest, stream bool) (any, *envelopeError) {
 		return nil, &envelopeError{Code: "invalid_credential", Message: err.Error()}
 	}
 	if !stream {
-		return sendMessages(context.Background(), req, st, false)
+		return sendMessages(context.Background(), req, st, nil)
 	}
 	if req.StreamID == "" {
 		return nil, &envelopeError{Code: "request_scoped", HTTPStatus: 400, Message: "missing stream ID"}
 	}
 	streams.Lock()
-	defer streams.Unlock()
 	if streams.ctx == nil || streams.ctx.Err() != nil {
+		streams.Unlock()
 		return nil, &envelopeError{Code: "connection_lifecycle", Message: "plugin stopping"}
 	}
+	// CPA 只在打开流时接收响应头，等首条可转发数据确定最终重试结果。
+	headers := make(chan http.Header, 1)
+	ctx := streams.ctx
 	streams.active.Go(func() {
-		_, failure := sendMessages(streams.ctx, req, st, true)
+		_, failure := sendMessages(ctx, req, st, headers)
+		close(headers)
 		_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: req.StreamID, ErrorDetail: failure})
 	})
-	return map[string]http.Header{"headers": {"Content-Type": {"text/event-stream"}}}, nil
+	streams.Unlock()
+	return map[string]http.Header{"headers": <-headers}, nil
 }
 
-func sendMessages(parent context.Context, req executorRequest, st storage, stream bool) (any, *envelopeError) {
+func responseHeaders(contentType string, upstream http.Header) http.Header {
+	h := http.Header{"Content-Type": {contentType}}
+	if id := upstream.Get("X-Session-Id"); id != "" {
+		h.Set("X-Session-Id", id)
+	}
+	return h
+}
+
+func sendMessages(parent context.Context, req executorRequest, st storage, headers chan<- http.Header) (any, *envelopeError) {
 	timeout := requestTimeout()
-	if stream {
+	if headers != nil {
 		timeout = streamTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, callbackKey{}, req.HostCallbackID)
-	ctx = context.WithValue(ctx, streamKey{}, stream)
+	ctx = context.WithValue(ctx, streamKey{}, headers != nil)
 	if err := inference.acquire(ctx, req.AuthID); err != nil {
 		return nil, transportError(err)
 	}
 	defer inference.release(req.AuthID)
 	upstream := requestedModel(req.Payload, req.Model)
 	for attempt := range 2 {
-		res, failure, emitted := sendMessagesOnce(ctx, req, st, stream, upstream)
+		res, failure, emitted := sendMessagesOnce(ctx, req, st, headers, upstream)
 		if failure == nil || emitted || attempt == 1 || !retryableRejection(failure) {
 			return res, failure
 		}
@@ -105,8 +118,8 @@ func sendMessages(parent context.Context, req executorRequest, st storage, strea
 	return nil, nil
 }
 
-func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, stream bool, upstream string) (any, *envelopeError, bool) {
-	r, err := newMessagesRequest(ctx, st.Region, st.AccessToken, req.Payload)
+func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, headers chan<- http.Header, upstream string) (any, *envelopeError, bool) {
+	r, err := newMavisLLMRequest(ctx, messagesURL(st.Region), st.AccessToken, "text/event-stream, application/json, */*", req.Payload, req.Headers)
 	if err != nil {
 		return nil, transportError(err), false
 	}
@@ -119,8 +132,15 @@ func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, stre
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return nil, rejection(req, st, resp.StatusCode, resp.Header, string(body)), false
 	}
-	if stream {
-		emitted, failure := forwardStream(resp.Body, req, st, upstream)
+	if headers != nil {
+		emitted, failure := forwardLines(resp.Body, req, st, upstream, func(line []byte) error {
+			if headers != nil {
+				headers <- responseHeaders("text/event-stream", resp.Header)
+				headers = nil
+			}
+			_, err := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line})
+			return err
+		})
 		return nil, failure, emitted
 	}
 	body, err := io.ReadAll(resp.Body)
@@ -130,7 +150,7 @@ func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, stre
 	if got := echoedModel(body); got != "" && got != upstream {
 		return nil, rejection(req, st, 400, nil, modelMismatch), false
 	}
-	return executorResponse{Payload: body, Headers: http.Header{"Content-Type": {"application/json"}}}, nil, false
+	return executorResponse{Payload: body, Headers: responseHeaders("application/json", resp.Header)}, nil, false
 }
 
 func transportError(err error) *envelopeError {
@@ -142,13 +162,6 @@ func transportError(err error) *envelopeError {
 }
 
 // CPA 的 Anthropic 转换器按行接收 data:，不能整帧发送。
-func forwardStream(body io.Reader, req executorRequest, st storage, upstream string) (bool, *envelopeError) {
-	return forwardLines(body, req, st, upstream, func(line []byte) error {
-		_, err := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line})
-		return err
-	})
-}
-
 func forwardLines(body io.Reader, req executorRequest, st storage, upstream string, emit func([]byte) error) (bool, *envelopeError) {
 	reader := bufio.NewReaderSize(body, 64<<10)
 	var pending [][]byte

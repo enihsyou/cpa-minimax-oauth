@@ -15,6 +15,9 @@ func TestCountTokensUpstream(t *testing.T) {
 	var gotURL, gotAuth, gotAPIKey, gotUA, gotAgent, gotVersion string
 	var gotBody map[string]any
 	httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("X-Mavis-Session-Id") != "client-session" {
+			t.Fatal("missing session ID")
+		}
 		gotURL = r.URL.String()
 		gotAuth = r.Header.Get("Authorization")
 		gotAPIKey = r.Header.Get("x-api-key")
@@ -23,10 +26,11 @@ func TestCountTokensUpstream(t *testing.T) {
 		gotVersion = r.Header.Get("anthropic-version")
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"input_tokens":431}`))}, nil
+		return &http.Response{StatusCode: 200, Header: http.Header{"X-Session-Id": {"upstream-session"}}, Body: io.NopCloser(strings.NewReader(`{"input_tokens":431}`))}, nil
 	})}
 	req, _ := json.Marshal(executorRequest{
 		Model:       "MiniMax-M4",
+		Headers:     http.Header{"X-Mavis-Session-Id": {"client-session"}},
 		StorageJSON: encodeStorage(storage{Region: "cn", AccessToken: "tok-1"}),
 		Payload: []byte(`{
 			"messages":[{"role":"user","content":"hello"}],
@@ -42,6 +46,9 @@ func TestCountTokensUpstream(t *testing.T) {
 	res, err := handleExecutorCountTokens(req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if http.Header(res.(executorResponse).Headers).Get("X-Session-Id") != "upstream-session" {
+		t.Fatal("missing upstream session ID")
 	}
 	var got map[string]int
 	if err := json.Unmarshal(res.(executorResponse).Payload, &got); err != nil || got["input_tokens"] != 431 {

@@ -32,7 +32,7 @@ func TestStreamFailure(t *testing.T) {
 		{"", "stream_truncated"},
 		{"event: error\r\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}\n", "transient_rate_limit"},
 	} {
-		emitted, failure := forwardStream(strings.NewReader(tc.input), executorRequest{}, storage{}, "MiniMax-M4")
+		emitted, failure := forwardLines(strings.NewReader(tc.input), executorRequest{}, storage{}, "MiniMax-M4", nil)
 		if emitted || failure == nil || failure.Code != tc.code {
 			t.Fatalf("unexpected stream failure: emitted=%v failure=%+v", emitted, failure)
 		}
@@ -97,7 +97,7 @@ func TestSendMessagesTransientRetry(t *testing.T) {
 				}
 				return okResp(), nil
 			})}
-			res, failure := sendMessages(context.Background(), req, st, false)
+			res, failure := sendMessages(context.Background(), req, st, nil)
 			if calls != tc.wantCalls {
 				t.Fatalf("calls=%d want %d", calls, tc.wantCalls)
 			}
@@ -115,11 +115,15 @@ func TestSendMessagesTransientRetry(t *testing.T) {
 		httpClient = &http.Client{Transport: quotaTransport(func(*http.Request) (*http.Response, error) {
 			calls++
 			if calls == 1 {
-				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}\n\n"))}, nil
+				return &http.Response{StatusCode: 200, Header: http.Header{"X-Session-Id": {"failed"}}, Body: io.NopCloser(strings.NewReader("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}\n\n"))}, nil
 			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\n"))}, nil
+			return &http.Response{StatusCode: 200, Header: http.Header{"X-Session-Id": {"success"}}, Body: io.NopCloser(strings.NewReader("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\n"))}, nil
 		})}
-		_, failure := sendMessages(context.Background(), req, st, true)
+		headers := make(chan http.Header, 2)
+		_, failure := sendMessages(context.Background(), req, st, headers)
+		if len(headers) != 1 || (<-headers).Get("X-Session-Id") != "success" {
+			t.Fatal("expected only the successful attempt's session ID")
+		}
 		// Second attempt emits via hostCall (unavailable in unit test -> connection_lifecycle), proving retry occurred.
 		if calls != 2 || failure == nil || failure.Code != "connection_lifecycle" {
 			t.Fatalf("expected 2 attempts with post-retry emit, got calls=%d failure=%+v", calls, failure)
@@ -132,7 +136,7 @@ func TestSendMessagesTransientRetry(t *testing.T) {
 			calls++
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\nevent: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}\n\n"))}, nil
 		})}
-		_, failure := sendMessages(context.Background(), req, st, true)
+		_, failure := sendMessages(context.Background(), req, st, make(chan http.Header, 1))
 		if calls != 1 || failure == nil {
 			t.Fatalf("post-emit error must not retry: calls=%d failure=%+v", calls, failure)
 		}

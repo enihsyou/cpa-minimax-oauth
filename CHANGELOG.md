@@ -14,10 +14,11 @@
 - 签到前从账号接口获取 `realUserID`，保留大小写，按包含 `/minimax-cloud/api/v1` 的完整路径和查询串计算签名。获取身份失败时跳过本次领取，按原计划重试。
 - 签到请求的 `desktop_version` 更新为 `0.9.1`，`device_platform` 保持 `web`。账号、积分和套餐额度查询改用 `device_platform=mcode`。
 - 签到和账号查询按运行平台填写 `os_name`，并使用 `client=mcode` 和 `browser_name=mcode`。
-- 模型目录请求不再显式设置 `User-Agent` 和 `X-Mavis-Agent-Id`。推理请求仍不转发 `X-Mavis-Session-Id` 和 `X-Mavis-Turn-Id`。
+- 模型目录请求不再显式设置 `User-Agent` 和 `X-Mavis-Agent-Id`。
 
 ### 变更
 
+- 推理和 Token 计数请求保留下游传入的 Mavis 会话 ID、轮次 ID、轮次阶段、代理 ID 和时区偏移。缺少会话或轮次 ID 时不自行生成。开启 CPA 的 `requests.passthrough-headers` 后，客户端可收到上游成功推理响应中的 `X-Session-Id`。
 - 旧版开启 `cooldown-on-weekly-limit` 后，插件会在确认周额度用尽时拦截请求，连免费积分也无法使用。新版移除了这个开关，继续转发请求，由 MiniMax 按模型规则使用免费积分。是否允许使用付费积分，请在 MiniMax 管理后台设置。
 - 认证文件的模型列表中，类型标签（`type`）从 `chat` 改为 `minimax`，模型 ID 和调用方式保持不变。
 - 自动签到默认时间从北京时间 `10:00` 调整为 `00:00`，已配置的 `checkin-time` 保持不变。

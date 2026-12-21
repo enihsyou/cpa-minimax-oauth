@@ -262,17 +262,8 @@ func messagesURL(region string) string { return siteFor(region).llm + "/messages
 // countTokensURL 返回 Anthropic Messages Count Tokens 端点。
 func countTokensURL(region string) string { return messagesURL(region) + "/count_tokens" }
 
-// newMessagesRequest 构造发给 mavis 网关的请求：Bearer 走 Authorization，
-// x-api-key 只是占位（网关忽略），UA 与 Agent 头必须与 Code 客户端一致。
-func newMessagesRequest(ctx context.Context, region, token string, payload []byte) (*http.Request, error) {
-	return newMavisLLMRequest(ctx, messagesURL(region), token, "text/event-stream, application/json, */*", payload)
-}
-
-func newCountTokensRequest(ctx context.Context, region, token string, payload []byte) (*http.Request, error) {
-	return newMavisLLMRequest(ctx, countTokensURL(region), token, "application/json", payload)
-}
-
-func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, payload []byte) (*http.Request, error) {
+// 只继承 MCode 的会话上下文。网关凭证和客户端身份由插件设置。
+func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, payload []byte, headers http.Header) (*http.Request, error) {
 	req, errReq := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if errReq != nil {
 		return nil, errReq
@@ -285,6 +276,11 @@ func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, pay
 	req.Header.Set("X-Mavis-Agent-Id", "main")
 	_, offsetSec := time.Now().Zone()
 	req.Header.Set("X-Mavis-Timezone-Offset", strconv.Itoa(offsetSec))
+	for _, key := range []string{"X-Mavis-Session-Id", "X-Mavis-Turn-Id", "X-Mavis-Turn-Phase", "X-Mavis-Agent-Id", "X-Mavis-Timezone-Offset"} {
+		if value := headers.Get(key); value != "" {
+			req.Header.Set(key, value)
+		}
+	}
 	req.Header.Set("anthropic-version", "2023-06-01")
 	return req, nil
 }
