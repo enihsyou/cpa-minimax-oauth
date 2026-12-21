@@ -70,6 +70,8 @@ func TestAccountQuota(t *testing.T) {
 						t.Error("wrong page size")
 					}
 					body = tc.credits
+				case "/backend/account/reset_card/list":
+					body = `{"cards":[],"total":0,"base_resp":{"status_code":0}}`
 				default:
 					return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 				}
@@ -220,5 +222,132 @@ func TestExhaustedIntervalKeepsWeeklyQuota(t *testing.T) {
 	}
 	if buildAuthData(storage{}).Metadata["disable_cooling"] != true {
 		t.Fatal("credential cooling enabled")
+	}
+}
+
+func TestResetCardsDisplayAndManualReset(t *testing.T) {
+	old := httpClient
+	t.Cleanup(func() { httpClient = old; weeklyCooldown.Store(false); weeklyResets.Clear() })
+
+	descRaw, err := handleMethod(methodQuotaDescribe, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var descEnv struct {
+		OK     bool                  `json:"ok"`
+		Result quotaDescribeResponse `json:"result"`
+	}
+	if err := json.Unmarshal(descRaw, &descEnv); err != nil || !descEnv.OK || !descEnv.Result.SupportsReset {
+		t.Fatalf("expected supports_reset=true: %s %v", descRaw, err)
+	}
+
+	soon := time.Now().Add(24 * time.Hour).UnixMilli()
+	later := time.Now().Add(72 * time.Hour).UnixMilli()
+	expired := time.Now().Add(-time.Hour).UnixMilli()
+
+	var useCalls int
+	var gotUseBody map[string]string
+	useOutcome := "SUCCESS"
+	listBody := fmt.Sprintf(`{
+		"cards":[
+			{"card_id":"c-expired","source_type":"ACTIVITY","out_biz_no":"biz-expired","expire_time":%d},
+			{"card_id":"c-later","source_type":"ACTIVITY","out_biz_no":"biz-later","expire_time":%d},
+			{"card_id":"c-soon","source_type":"CHECKIN","out_biz_no":"biz-soon","expire_time":%d}
+		],
+		"total":3,
+		"base_resp":{"status_code":0}
+	}`, expired, later, soon)
+
+	httpClient = &http.Client{Transport: quotaTransport(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.Path {
+		case "/v1/api/user/info":
+			body = `{"data":{"userInfo":{"realUserID":"u1"}}}`
+		case "/matrix/api/v1/user/get_user_extra_info":
+			body = `{"workspaces":[{"workspace_type":0,"workspace_id":1,"op_group_id":"g1"}]}`
+		case "/matrix/api/v1/commerce/get_membership_info":
+			body = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build"}}`
+		case "/v1/api/openplatform/coding_plan/remains":
+			body = `{"model_remains":[{"model_name":"general","current_interval_remaining_percent":50,"current_weekly_remaining_percent":10}]}`
+		case "/minimax-cloud/api/v1/credit/details":
+			body = `{"total_count":0,"details":[]}`
+		case "/backend/account/reset_card/list":
+			if req.URL.Query().Get("page") != "1" || req.URL.Query().Get("size") != "20" || req.Header.Get("X-Group-Id") != "g1" {
+				t.Errorf("wrong reset_card/list request: %s group=%s", req.URL.RawQuery, req.Header.Get("X-Group-Id"))
+			}
+			body = listBody
+		case "/backend/account/reset_card/use":
+			useCalls++
+			raw, _ := io.ReadAll(req.Body)
+			_ = json.Unmarshal(raw, &gotUseBody)
+			body = fmt.Sprintf(`{"outcome":%q,"base_resp":{"status_code":0}}`, useOutcome)
+		default:
+			return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+
+	st := storage{Region: "cn", AccessToken: "tok"}
+	got, err := fetchQuota(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundSummary, foundGroup := false, false
+	for _, m := range got.Summary {
+		if m.Key == "reset_cards" && m.Value == 2 {
+			foundSummary = true
+		}
+	}
+	for _, g := range got.Groups {
+		if g.DisplayName == "重置卡" && len(g.Buckets) == 1 && strings.Contains(g.Buckets[0].Description, "可用 2 张") {
+			foundGroup = true
+		}
+	}
+	if !foundSummary || !foundGroup {
+		t.Fatalf("missing reset card quota display: summary=%+v groups=%+v", got.Summary, got.Groups)
+	}
+
+	// 成功核销最早到期的一张卡，且只调一次，并清除周冷却缓存。
+	weeklyCooldown.Store(true)
+	weeklyResets.Store("auth-1", time.Now().Add(time.Hour))
+	reqBytes, _ := json.Marshal(quotaFetchRequest{AuthID: "auth-1", StorageJSON: encodeStorage(st)})
+	raw, err := handleMethod(methodQuotaReset, reqBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env struct {
+		OK     bool               `json:"ok"`
+		Result quotaResetResponse `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil || !env.OK || !env.Result.Success {
+		t.Fatalf("quota.reset failed: %s %v", raw, err)
+	}
+	if useCalls != 1 || gotUseBody["source_type"] != "CHECKIN" || gotUseBody["out_biz_no"] != "biz-soon" {
+		t.Fatalf("wrong reset use call: calls=%d body=%+v", useCalls, gotUseBody)
+	}
+	if weeklyLimitError("auth-1") != nil {
+		t.Fatal("weekly cooldown was not cleared after reset")
+	}
+
+	// 非 SUCCESS outcome 不重试且返回 Success=false。
+	for _, outcome := range []string{"REPLAYED", "EXPIRED", "LOCK_BUSY", "RETRYABLE_FAIL", "UNKNOWN"} {
+		useCalls = 0
+		useOutcome = outcome
+		res, err := handleQuotaReset(context.Background(), reqBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotRes := res.(quotaResetResponse)
+		if gotRes.Success || gotRes.Message == "" || useCalls != 1 {
+			t.Fatalf("outcome %s: res=%+v calls=%d", outcome, gotRes, useCalls)
+		}
+	}
+
+	// 无可用卡时不调用 /use。
+	useCalls = 0
+	listBody = `{"cards":[],"total":0,"base_resp":{"status_code":0}}`
+	res, err := handleQuotaReset(context.Background(), reqBytes)
+	if err != nil || res.(quotaResetResponse).Success || useCalls != 0 {
+		t.Fatalf("empty cards: %+v %v calls=%d", res, err, useCalls)
 	}
 }

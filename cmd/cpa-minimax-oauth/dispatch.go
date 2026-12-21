@@ -21,7 +21,7 @@ const (
 func handleMethod(method string, request []byte) ([]byte, error) {
 	ctx := context.Background()
 	switch method {
-	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch:
+	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch, methodQuotaReset:
 		var call struct {
 			ID string `json:"host_callback_id"`
 		}
@@ -134,6 +134,12 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		result, errFetch := handleQuotaFetch(ctx, request)
 		if errFetch != nil {
 			return nil, errFetch
+		}
+		return okEnvelope(result)
+	case methodQuotaReset:
+		result, errReset := handleQuotaReset(ctx, request)
+		if errReset != nil {
+			return nil, errReset
 		}
 		return okEnvelope(result)
 

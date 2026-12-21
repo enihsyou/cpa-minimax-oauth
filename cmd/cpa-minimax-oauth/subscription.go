@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -162,6 +164,98 @@ func (m membership) planName() string {
 	return strings.TrimSpace(firstNonEmpty(name, "MiniMax") + " " + m.Tier)
 }
 
+func openPlatformOrigin(region string) string {
+	if strings.EqualFold(region, "global") {
+		return "https://platform.minimax.io"
+	}
+	return "https://www.minimaxi.com"
+}
+
+type resetCard struct {
+	CardID     string `json:"card_id"`
+	SourceType string `json:"source_type"`
+	OutBizNo   string `json:"out_biz_no"`
+	ExpireTime int64  `json:"expire_time"`
+	CreateTime int64  `json:"create_time"`
+}
+
+const (
+	resetCardPageSize = 20
+	resetCardMaxPages = 5
+)
+
+func fetchResetCards(ctx context.Context, st storage, group string, now time.Time) ([]resetCard, error) {
+	origin := openPlatformOrigin(st.Region)
+	nowMS := now.UnixMilli()
+	var usable []resetCard
+	seen := 0
+	for page := 1; page <= resetCardMaxPages; page++ {
+		target := fmt.Sprintf("%s/backend/account/reset_card/list?page=%d&size=%d", origin, page, resetCardPageSize)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		if group != "" {
+			req.Header.Set("X-Group-Id", group)
+		}
+		var out struct {
+			Cards []resetCard `json:"cards"`
+			Total int         `json:"total"`
+		}
+		if err := readQuotaJSON(req, st, &out); err != nil {
+			return nil, err
+		}
+		seen += len(out.Cards)
+		for _, c := range out.Cards {
+			if c.SourceType != "" && c.OutBizNo != "" && c.ExpireTime > nowMS {
+				usable = append(usable, c)
+			}
+		}
+		if len(out.Cards) < resetCardPageSize || (out.Total > 0 && seen >= out.Total) {
+			break
+		}
+	}
+	slices.SortFunc(usable, func(a, b resetCard) int {
+		if c := cmp.Compare(a.ExpireTime, b.ExpireTime); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.CreateTime, b.CreateTime); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.CardID, b.CardID)
+	})
+	return usable, nil
+}
+
+// 单次调用核销指定重置卡（不做额外重试）；(source_type, out_biz_no) 为上游幂等键。
+func useResetCard(ctx context.Context, st storage, group string, card resetCard) (string, error) {
+	if card.SourceType == "" || card.OutBizNo == "" {
+		return "", errors.New("missing reset card identity")
+	}
+	body, err := json.Marshal(map[string]string{
+		"source_type": card.SourceType,
+		"out_biz_no":  card.OutBizNo,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, openPlatformOrigin(st.Region)+"/backend/account/reset_card/use", strings.NewReader(string(body)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if group != "" {
+		req.Header.Set("X-Group-Id", group)
+	}
+	var out struct {
+		Outcome string `json:"outcome"`
+	}
+	if err := readQuotaJSON(req, st, &out); err != nil {
+		return "", err
+	}
+	return strings.ToUpper(strings.TrimSpace(out.Outcome)), nil
+}
+
 func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	var out quotaFetchResponse
 	m, err := fetchMembership(ctx, st)
@@ -189,20 +283,27 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	if m.Group == "" {
 		return out, errors.New("missing subscription group")
 	}
-	origin := "https://www.minimaxi.com"
-	if strings.EqualFold(st.Region, "global") {
-		origin = "https://platform.minimax.io"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=desktop", nil)
+	var cards []resetCard
+	cardsDone := make(chan struct{})
+	go func() {
+		defer close(cardsDone)
+		cards, _ = fetchResetCards(ctx, st, m.Group, time.Now())
+	}()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openPlatformOrigin(st.Region)+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=desktop", nil)
 	if err != nil {
+		<-cardsDone
+		out.resetCards = cards
 		return out, err
 	}
 	req.Header.Set("X-Group-Id", m.Group)
 	var remains struct {
 		Models []map[string]any `json:"model_remains"`
 	}
-	if err := readQuotaJSON(req, st, &remains); err != nil {
-		return out, err
+	errRemains := readQuotaJSON(req, st, &remains)
+	<-cardsDone
+	out.resetCards = cards
+	if errRemains != nil {
+		return out, errRemains
 	}
 	for _, model := range remains.Models {
 		id, _ := model["model_name"].(string)
