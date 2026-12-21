@@ -388,9 +388,9 @@ def exercise(port, admin, key, log, proxy):
     else:
         raise AssertionError("missing check-in result")
     quota_after = management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
-    groups_after = {g["displayName"]: g for g in quota_after["groups"]}
-    assert "已签到，获得 25 积分" in groups_after["自动签到"]["buckets"][0]["description"]
-    assert any(m["key"] == "checkin_points" and m["value"] == 25 for m in quota_after["summary"])
+    assert all(g["displayName"] != "自动签到" for g in quota_after["groups"])
+    checkin = [m for m in quota_after["summary"] if m["key"].startswith("checkin_")]
+    assert len(checkin) == 1 and checkin[0]["key"] == "checkin_points" and checkin[0]["value"] == 25
 
 
 def main(binary, work, proxy):

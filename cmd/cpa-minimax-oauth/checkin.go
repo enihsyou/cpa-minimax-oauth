@@ -199,10 +199,10 @@ func recordCheckin(date, summary string, success bool) {
 	hostLog("", level, fmt.Sprintf("minimax checkin %s attempt=%d/%d %s", summary, curAttempts, maxCheckinAttempts, next), nil)
 }
 
-// checkinQuotaView 返回内存中已记录的当日签到状态，不发起任何上游请求。
-func checkinQuotaView(authIndex string, now time.Time) (*quotaMetric, *quotaGroup) {
+// checkinQuotaMetric 返回内存中已记录的当日签到状态，不发起任何上游请求。
+func checkinQuotaMetric(authIndex string, now time.Time) *quotaMetric {
 	if authIndex == "" {
-		return nil, nil
+		return nil
 	}
 	today := now.In(beijing).Format(time.DateOnly)
 	checkinStateMu.Lock()
@@ -219,36 +219,29 @@ func checkinQuotaView(authIndex string, now time.Time) (*quotaMetric, *quotaGrou
 	checkinStateMu.Unlock()
 
 	if !enabled {
-		return nil, nil
+		return nil
 	}
-	bucket := quotaBucket{Window: "今日"}
-	var metric *quotaMetric
+	metric := &quotaMetric{Key: "checkin_attempts", Unit: "次", Format: "number"}
 	switch {
 	case hasRec && rec.status == "claimed":
-		bucket.RemainingFraction = 1
-		bucket.Description = fmt.Sprintf("已签到，获得 %d 积分", rec.points)
-		if rec.points > 0 {
-			metric = &quotaMetric{Key: "checkin_points", Label: "今日签到积分", Value: float64(rec.points), Unit: "credits", Format: "number"}
-		}
+		return &quotaMetric{Key: "checkin_points", Label: "今日签到积分", Value: float64(rec.points), Unit: "credits", Format: "number"}
 	case hasRec && rec.status == "already":
-		bucket.RemainingFraction = 1
-		bucket.Description = "今日已签到"
+		return &quotaMetric{Key: "checkin_count", Label: "今日已签到", Value: 1, Unit: "次", Format: "number"}
 	case hasRec && rec.status == "failed":
-		bucket.RemainingFraction = 0
+		metric.Value = float64(curAttempts)
+		metric.Label = "签到失败（将重试）"
 		if finished {
-			bucket.Description = "签到失败（已用尽重试）"
-		} else {
-			bucket.Description = fmt.Sprintf("签到失败（重试 %d/%d）", curAttempts, maxCheckinAttempts)
+			metric.Label = "签到失败（重试已用尽）"
 		}
 	default:
 		clock, err := time.Parse("15:04", schedule)
 		if err == nil && checkinDelay(now, clock, "") > 0 {
-			bucket.Description = fmt.Sprintf("待签到（计划 %s）", schedule)
+			metric.Label = fmt.Sprintf("待签到（计划 %s）", schedule)
 		} else {
-			bucket.Description = "状态未知（等待补签）"
+			metric.Label = "等待补签"
 		}
 	}
-	return metric, &quotaGroup{DisplayName: "自动签到", Buckets: []quotaBucket{bucket}}
+	return metric
 }
 
 // 当天错过计划时间就补签。跨过午夜后按新一天的计划执行。

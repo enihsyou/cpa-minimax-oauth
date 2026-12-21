@@ -167,11 +167,8 @@ func handleQuotaFetch(ctx context.Context, request []byte) (any, error) {
 	}
 	out, err := fetchQuota(ctx, st)
 	if err == nil {
-		if metric, group := checkinQuotaView(req.AuthIndex, time.Now()); group != nil {
-			if metric != nil {
-				out.Summary = append(out.Summary, *metric)
-			}
-			out.Groups = append(out.Groups, *group)
+		if metric := checkinQuotaMetric(req.AuthIndex, time.Now()); metric != nil {
+			out.Summary = append(out.Summary, *metric)
 		}
 	}
 	if weeklyCooldown.Load() && req.AuthID != "" && err == nil {

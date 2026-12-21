@@ -143,7 +143,7 @@ func TestCheckinRetryBudget(t *testing.T) {
 	}
 }
 
-func TestCheckinQuotaView(t *testing.T) {
+func TestCheckinQuotaMetric(t *testing.T) {
 	defer func() {
 		checkinStateMu.Lock()
 		checkinEnabled, schedulerTime, finishedDate, attemptDate, attempts, completed, checkinResults = false, defaultCheckinTime, "", "", 0, nil, nil
@@ -153,9 +153,8 @@ func TestCheckinQuotaView(t *testing.T) {
 	afterClock := time.Date(2026, 12, 21, 10, 30, 0, 0, beijing)
 	today := beforeClock.Format(time.DateOnly)
 
-	// 关闭自动签到时不展示。
-	if m, g := checkinQuotaView("idx-1", beforeClock); m != nil || g != nil {
-		t.Fatalf("expected nil when disabled: %+v %+v", m, g)
+	if m := checkinQuotaMetric("idx-1", beforeClock); m != nil {
+		t.Fatalf("expected nil when disabled: %+v", m)
 	}
 
 	checkinStateMu.Lock()
@@ -163,33 +162,30 @@ func TestCheckinQuotaView(t *testing.T) {
 	schedulerTime = "10:00"
 	checkinStateMu.Unlock()
 
-	if m, g := checkinQuotaView("idx-1", beforeClock); m != nil || g == nil || g.Buckets[0].Description != "待签到（计划 10:00）" {
-		t.Fatalf("before schedule: %+v %+v", m, g)
+	assertMetric := func(index string, now time.Time, key, label string, value float64) {
+		t.Helper()
+		m := checkinQuotaMetric(index, now)
+		if m == nil || m.Key != key || m.Label != label || m.Value != value {
+			t.Fatalf("expected %s %s %v, got %+v", key, label, value, m)
+		}
 	}
-	if m, g := checkinQuotaView("idx-1", afterClock); m != nil || g == nil || g.Buckets[0].Description != "状态未知（等待补签）" {
-		t.Fatalf("after schedule unknown: %+v %+v", m, g)
-	}
+	assertMetric("idx-1", beforeClock, "checkin_attempts", "待签到（计划 10:00）", 0)
+	assertMetric("idx-1", afterClock, "checkin_attempts", "等待补签", 0)
 
 	setAccountCheckinResult(today, "idx-1", "claimed", 25)
-	m, g := checkinQuotaView("idx-1", afterClock)
-	if m == nil || m.Key != "checkin_points" || m.Value != 25 || g == nil || g.Buckets[0].RemainingFraction != 1 || g.Buckets[0].Description != "已签到，获得 25 积分" {
-		t.Fatalf("claimed view: %+v %+v", m, g)
-	}
+	assertMetric("idx-1", afterClock, "checkin_points", "今日签到积分", 25)
 
 	setAccountCheckinResult(today, "idx-2", "already", 0)
-	if m, g := checkinQuotaView("idx-2", afterClock); m != nil || g == nil || g.Buckets[0].RemainingFraction != 1 || g.Buckets[0].Description != "今日已签到" {
-		t.Fatalf("already view: %+v %+v", m, g)
-	}
+	assertMetric("idx-2", afterClock, "checkin_count", "今日已签到", 1)
 
 	setAccountCheckinResult(today, "idx-3", "failed", 0)
 	recordCheckin(today, "failed=1", false)
-	if m, g := checkinQuotaView("idx-3", afterClock); m != nil || g == nil || g.Buckets[0].RemainingFraction != 0 || g.Buckets[0].Description != "签到失败（重试 1/4）" {
-		t.Fatalf("failed retry view: %+v %+v", m, g)
+	assertMetric("idx-3", afterClock, "checkin_attempts", "签到失败（将重试）", 1)
+	for i := 1; i < maxCheckinAttempts; i++ {
+		recordCheckin(today, "failed=1", false)
 	}
+	assertMetric("idx-3", afterClock, "checkin_attempts", "签到失败（重试已用尽）", maxCheckinAttempts)
 
-	// 次日自动重置为待签到。
 	nextDay := time.Date(2026, 12, 22, 8, 0, 0, 0, beijing)
-	if m, g := checkinQuotaView("idx-1", nextDay); m != nil || g == nil || g.Buckets[0].Description != "待签到（计划 10:00）" {
-		t.Fatalf("next day rollover: %+v %+v", m, g)
-	}
+	assertMetric("idx-1", nextDay, "checkin_attempts", "待签到（计划 10:00）", 0)
 }
