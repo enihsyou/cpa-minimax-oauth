@@ -16,7 +16,7 @@ bash scripts/build.sh --package
 python3 scripts/integration.py /path/to/cli-proxy-api
 ```
 
-测试启动独立的 CPA 进程，在 `dist/` 下临时创建配置、模拟凭证和动态库。Go 构建覆盖文件将测试版插件的 MiniMax 地址指向保留域名，由 CPA 的本地 HTTP 代理模拟上游。测试检查模型目录、额度、签到日志、Token 计数、普通和流式推理、客户端断开、认证过期续期及 400、429 响应。运行约需 20 秒，主要是在等签到定时器。
+测试启动独立的 CPA 进程，在 `dist/` 下临时创建配置、模拟凭证和动态库。Go 构建覆盖文件将测试版插件的 MiniMax 地址指向保留域名，由 CPA 的本地 HTTP 代理模拟上游。测试检查模型目录与回退日志、额度与重置卡展示、手动 `quota.reset` 核销、周额度冷却、签到日志与额度视图回显、上游 Token 计数（含失败回退 0）、普通和流式推理、首包前 503 重试、并发排队取消、客户端断开、认证过期续期及 400、429 响应。运行约需 20 秒，主要是在等签到定时器。
 
 CI 和 Release 都会从[固定的 CPA 提交](../.github/actions/integration/action.yml)构建宿主并运行这组测试。升级测试基线时同步更新提交和本文的版本号。发布包单独构建，使用真实的 MiniMax 地址。
 
@@ -51,4 +51,4 @@ git push origin refs/tags/v0.7.0
 
 ## Token 计数
 
-CPA 将客户端的 `/v1/messages/count_tokens` 请求交给插件。插件参考 MiniMax Code 0.8.8 的本地估算方式，使用 `o200k_base` 对消息、系统提示、思考内容、工具定义、调用参数和结果计数，每条消息另计 4 个 Token，图片和视频每项按 4,800 个 Token 估算。计数在本地完成，不发起推理。实际计费和用量统计仍以 MiniMax 返回的 `usage` 为准。
+CPA 将客户端的 `/v1/messages/count_tokens` 请求交给插件。插件按 MiniMax Code CLI 的请求体约定剔除生成参数并将字符串形式的 `system` 归一化为文本块数组后，直接通过宿主 HTTP 桥接转发到上游 `/messages/count_tokens`（超时 3 秒）。上游不可用、返回非 200 或响应异常时直接返回 `{"input_tokens": 0}`，不做本地分词回退，也不触发凭证冷却。实际计费和用量统计仍以 MiniMax 返回的 `usage` 为准。
