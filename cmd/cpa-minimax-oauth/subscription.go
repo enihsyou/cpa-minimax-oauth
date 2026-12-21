@@ -46,7 +46,7 @@ func readQuotaJSON(req *http.Request, st storage, out any) error {
 	return nil
 }
 
-func matrixQuota(ctx context.Context, st storage, path, body string, out any) error {
+func matrixQuota(ctx context.Context, st storage, realUserID, path, body string, out any) error {
 	now := time.Now()
 	_, offset := now.Zone()
 	ms, sec := strconv.FormatInt(now.UnixMilli(), 10), strconv.FormatInt(now.Unix(), 10)
@@ -63,7 +63,7 @@ func matrixQuota(ctx context.Context, st storage, path, body string, out any) er
 		{"device_id", "0"},
 		{"os_name", osName()},
 		{"browser_name", "mcode"},
-		{"user_id", firstNonEmpty(st.UID, "0")},
+		{"user_id", firstNonEmpty(realUserID, "0")},
 		{"client", "mcode"},
 	})
 	method := http.MethodPost
@@ -99,9 +99,7 @@ type membership struct {
 	Combo       string `json:"token_plan_combo_id"`
 }
 
-func fetchMembership(ctx context.Context, st storage) (membership, error) {
-	// OAuth storage UID is not the Matrix realUserID.
-	st.UID = ""
+func fetchAccountIdentity(ctx context.Context, st storage) (membership, error) {
 	type profile struct {
 		ID             string `json:"realUserID"`
 		LegacyID       string `json:"real_user_id"`
@@ -115,22 +113,29 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 		Info   profile `json:"userInfo"`
 		Legacy profile `json:"user_info"`
 	}
-	if err := matrixQuota(ctx, st, "/v1/api/user/info", "", &user); err != nil {
+	if err := matrixQuota(ctx, st, "", "/v1/api/user/info", "", &user); err != nil {
 		return membership{}, err
 	}
 	info := user.Info
 	if info.ID == "" && info.LegacyID == "" {
 		info = user.Legacy
 	}
-	st.UID = strings.TrimSpace(firstNonEmpty(info.ID, info.LegacyID))
-	if st.UID == "" {
-		return membership{}, errors.New("missing quota identity")
+	id := strings.TrimSpace(firstNonEmpty(info.ID, info.LegacyID))
+	if id == "" {
+		return membership{}, errors.New("missing realUserID")
+	}
+	return membership{
+		AccountID:   id,
+		AccountName: firstNonEmpty(info.Nickname, info.LegacyNickname, info.Name, info.UserName, info.LegacyName),
+	}, nil
+}
+
+func fetchMembership(ctx context.Context, st storage) (membership, error) {
+	m, err := fetchAccountIdentity(ctx, st)
+	if err != nil {
+		return membership{}, err
 	}
 	// 登录命名只需要账号，后续套餐查询失败也保留已获取的身份。
-	m := membership{
-		AccountID:   st.UID,
-		AccountName: firstNonEmpty(info.Nickname, info.LegacyNickname, info.Name, info.UserName, info.LegacyName),
-	}
 	var extra struct {
 		Workspaces []struct {
 			Kind *int            `json:"workspace_type"`
@@ -138,7 +143,7 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 			membership
 		} `json:"workspaces"`
 	}
-	if err := matrixQuota(ctx, st, "/matrix/api/v1/user/get_user_extra_info", "{}", &extra); err != nil {
+	if err := matrixQuota(ctx, st, m.AccountID, "/matrix/api/v1/user/get_user_extra_info", "{}", &extra); err != nil {
 		return m, err
 	}
 	for _, w := range extra.Workspaces {
@@ -148,7 +153,7 @@ func fetchMembership(ctx context.Context, st storage) (membership, error) {
 		body, _ := json.Marshal(map[string]json.RawMessage{"workspace_id": w.ID})
 		w.AccountID, w.AccountName = m.AccountID, m.AccountName
 		m = w.membership
-		err := matrixQuota(ctx, st, "/matrix/api/v1/commerce/get_membership_info", string(body), &m)
+		err := matrixQuota(ctx, st, m.AccountID, "/matrix/api/v1/commerce/get_membership_info", string(body), &m)
 		if err != nil && !w.Subscribed {
 			return m, err
 		}

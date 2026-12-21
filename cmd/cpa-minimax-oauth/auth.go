@@ -123,7 +123,7 @@ func buildAuthData(st storage) authData {
 	if st.DisableCooling != nil {
 		auth.Metadata["disable_cooling"] = *st.DisableCooling
 	}
-	// 签到用的 UID 与会员接口返回的 realUserID 用途不同。
+	// 保留 OAuth 凭证的原始 UID，签到和额度查询另取 realUserID。
 	if st.UID != "" {
 		auth.Metadata["uid"] = st.UID
 	}

@@ -10,6 +10,7 @@
 
 ### 变更
 
+- 自动签到改用账号接口返回的 `realUserID`，保留大小写，并按完整请求路径和查询参数计算签名。获取身份失败时跳过本次领取，按原计划重试。
 - 旧版开启 `cooldown-on-weekly-limit` 后，插件会在确认周额度用尽时拦截请求，连免费积分也无法使用。新版移除了这个开关，继续转发请求，由 MiniMax 按模型规则使用免费积分。是否允许使用付费积分，请在 MiniMax 管理后台设置。
 - 认证文件的模型列表中，类型标签（`type`）从 `chat` 改为 `minimax`，模型 ID 和调用方式保持不变。
 - 客户端指纹对齐 MiniMax Code 0.9.1：签到请求的 `desktop_version` 更新为 0.9.1，`os_name` 改为按运行平台上报；账号与额度查询改用 `device_platform=mcode`、`client=mcode` 并补上 `os_name`、`browser_name`；套餐额度查询的 `device_platform` 改为 `mcode`；模型目录请求不再携带 `User-Agent` 和 `X-Mavis-Agent-Id`。

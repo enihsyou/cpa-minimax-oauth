@@ -3,6 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -199,4 +203,57 @@ func TestCheckinQuotaMetric(t *testing.T) {
 
 	nextDay := time.Date(2026, 12, 22, 8, 0, 0, 0, beijing)
 	assertMetric("idx-1", nextDay, "checkin_attempts", "待签到（计划 10:00）", 0)
+}
+
+func TestCheckinIdentityAndSignature(t *testing.T) {
+	old := httpClient
+	t.Cleanup(func() { httpClient = old })
+	for _, tc := range []struct {
+		region, host, profile string
+		wantClaim             bool
+	}{
+		{"cn", "code.minimax.cn", `{"data":{"userInfo":{"uid":"other","realUserID":" AbCd9 "}}}`, true},
+		{"global", "code.minimax.io", `{"user_info":{"real_user_id":"AbCd9"}}`, true},
+		{"cn", "code.minimax.cn", `{"data":{"userInfo":{"uid":"other","realUserID":" "}}}`, false},
+	} {
+		t.Run(tc.region, func(t *testing.T) {
+			var paths []string
+			httpClient = &http.Client{Transport: quotaTransport(func(req *http.Request) (*http.Response, error) {
+				paths = append(paths, req.URL.Path)
+				q := req.URL.Query()
+				body := tc.profile
+				if req.URL.Host != tc.host {
+					t.Fatal("wrong region")
+				}
+				switch req.URL.Path {
+				case "/v1/api/user/info":
+					if req.Method != http.MethodGet || q.Get("user_id") != "0" {
+						t.Fatal("unexpected identity lookup")
+					}
+				case "/minimax-cloud/api/v1/signin/claim":
+					raw, _ := io.ReadAll(req.Body)
+					if req.Method != http.MethodPost || string(raw) != "{}" || q.Get("user_id") != "AbCd9" {
+						t.Fatal("incorrect claim or identity")
+					}
+					path := "/minimax-cloud/api/v1/signin/claim?" + req.URL.RawQuery
+					want := md5Hex(url.QueryEscape(path) + "_{}" + md5Hex(q.Get("unix")) + signSuffix)
+					if req.Header.Get("yy") != want {
+						t.Fatal("claim signature must cover the full path and query")
+					}
+					body = `{"data":{"claim_result":2}}`
+				default:
+					t.Fatalf("unexpected path %s", req.URL.Path)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			_, err := claimCheckin(t.Context(), storage{Region: tc.region, AccessToken: "fake", UID: "oauth-uid"})
+			want := "/v1/api/user/info"
+			if tc.wantClaim {
+				want += ",/minimax-cloud/api/v1/signin/claim"
+			}
+			if (err == nil) != tc.wantClaim || strings.Join(paths, ",") != want {
+				t.Fatalf("paths %v, error %v", paths, err)
+			}
+		})
+	}
 }

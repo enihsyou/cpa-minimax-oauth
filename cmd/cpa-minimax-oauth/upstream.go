@@ -319,9 +319,9 @@ func osName() string {
 }
 
 // signinQuery 复刻 Code 客户端签到请求的查询串，字段与顺序保持一致。
-func signinQuery(st storage, nowMS int64) string {
+func signinQuery(region, realUserID string, nowMS int64) string {
 	_, offsetSec := time.Now().Zone()
-	lang := langFor(st.Region)
+	lang := langFor(region)
 	return orderedQuery([][2]string{
 		{"device_platform", "web"},
 		{"biz_id", "3"},
@@ -336,7 +336,7 @@ func signinQuery(st storage, nowMS int64) string {
 		{"device_id", "0"},
 		{"os_name", osName()},
 		{"browser_name", "mcode"},
-		{"user_id", firstNonEmpty(st.UID, "0")},
+		{"user_id", realUserID},
 		{"client", "mcode"},
 	})
 }
@@ -352,10 +352,12 @@ func langFor(region string) string {
 // /signin/status 需要 timezone_id 参数，缺了会直接返回 1406010011 invalid timezone_id，
 // 所以插件不依赖它拿连签面板。
 func claimCheckin(ctx context.Context, st storage) (map[string]any, error) {
+	account, err := fetchAccountIdentity(ctx, st)
+	if err != nil {
+		return nil, err
+	}
 	nowMS := time.Now().UnixMilli()
-	query := signinQuery(st, nowMS)
-	path := "/signin/claim?" + query
-	full := siteFor(st.Region).cloud + path
+	full := siteFor(st.Region).cloud + "/signin/claim?" + signinQuery(st.Region, account.AccountID, nowMS)
 	sec := nowMS / 1000
 	body := "{}"
 
@@ -369,7 +371,7 @@ func claimCheckin(ctx context.Context, st storage) (map[string]any, error) {
 	req.Header.Set("Authorization", "Bearer "+st.AccessToken)
 	req.Header.Set("x-timestamp", strconv.FormatInt(sec, 10))
 	req.Header.Set("x-signature", md5Hex(strconv.FormatInt(sec, 10)+signSalt+body))
-	req.Header.Set("yy", md5Hex(url.QueryEscape(path)+"_"+body+md5Hex(strconv.FormatInt(nowMS, 10))+signSuffix))
+	req.Header.Set("yy", md5Hex(url.QueryEscape(req.URL.RequestURI())+"_"+body+md5Hex(strconv.FormatInt(nowMS, 10))+signSuffix))
 
 	resp, errDo := httpClient.Do(req)
 	if errDo != nil {
