@@ -258,15 +258,26 @@ func doTokenRefresh(ctx context.Context, region, form string) (*tokenResponse, e
 // messagesURL 返回 Anthropic Messages 端点。
 func messagesURL(region string) string { return siteFor(region).llm + "/messages" }
 
+// countTokensURL 返回 Anthropic Messages Count Tokens 端点。
+func countTokensURL(region string) string { return messagesURL(region) + "/count_tokens" }
+
 // newMessagesRequest 构造发给 mavis 网关的请求：Bearer 走 Authorization，
 // x-api-key 只是占位（网关忽略），UA 与 Agent 头必须与 Code 客户端一致。
 func newMessagesRequest(ctx context.Context, region, token string, payload []byte) (*http.Request, error) {
-	req, errReq := http.NewRequestWithContext(ctx, http.MethodPost, messagesURL(region), bytes.NewReader(payload))
+	return newMavisLLMRequest(ctx, messagesURL(region), token, "text/event-stream, application/json, */*", payload)
+}
+
+func newCountTokensRequest(ctx context.Context, region, token string, payload []byte) (*http.Request, error) {
+	return newMavisLLMRequest(ctx, countTokensURL(region), token, "application/json", payload)
+}
+
+func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, payload []byte) (*http.Request, error) {
+	req, errReq := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if errReq != nil {
 		return nil, errReq
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream, application/json, */*")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("x-api-key", "sk-xxx")
 	req.Header.Set("User-Agent", desktopUA)

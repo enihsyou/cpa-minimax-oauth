@@ -2,91 +2,128 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"github.com/tiktoken-go/tokenizer"
-	"sync"
+	"io"
+	"net/http"
+	"strings"
+	"time"
 )
 
-var getTokenizer = sync.OnceValues(func() (tokenizer.Codec, error) { return tokenizer.Get(tokenizer.O200kBase) })
+const countTokensTimeout = 3 * time.Second
 
-// MCode 0.8.8 的本地上下文预算。最终计费用上游返回的 usage。
+// 直接调用上游 /v1/messages/count_tokens；任何异常或不可用都返回 0，不触发凭证冷却。
 func handleExecutorCountTokens(request []byte) (any, error) {
 	var req executorRequest
 	if err := json.Unmarshal(request, &req); err != nil {
 		return nil, err
 	}
-	var body struct {
-		System   json.RawMessage
-		Messages []struct{ Content json.RawMessage }
-		Tools    []struct {
-			Name, Description string
-			Schema            json.RawMessage `json:"input_schema"`
-		}
+	st, err := decodeStorage(req.StorageJSON)
+	if err != nil || strings.TrimSpace(st.AccessToken) == "" {
+		return countTokensResponse(0), nil
 	}
-	if err := json.Unmarshal(req.Payload, &body); err != nil {
-		return nil, err
+	body, ok := buildCountTokensPayload(req.Payload, req.Model)
+	if !ok {
+		return countTokensResponse(0), nil
 	}
-	codec, err := getTokenizer()
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), callbackKey{}, req.HostCallbackID), countTokensTimeout)
+	defer cancel()
+	httpReq, err := newCountTokensRequest(ctx, st.Region, st.AccessToken, body)
 	if err != nil {
-		return nil, err
+		return countTokensResponse(0), nil
 	}
-	count := func(text string) int {
-		n, err := codec.Count(text)
-		if err != nil {
-			return len(text)
+	resp, err := httpClient.Do(httpReq)
+	if err != nil {
+		return countTokensResponse(0), nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return countTokensResponse(0), nil
+	}
+	var out struct {
+		InputTokens int `json:"input_tokens"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) != nil || out.InputTokens <= 0 {
+		return countTokensResponse(0), nil
+	}
+	return countTokensResponse(out.InputTokens), nil
+}
+
+func countTokensResponse(n int) executorResponse {
+	payload, _ := json.Marshal(map[string]int{"input_tokens": max(0, n)})
+	return executorResponse{Payload: payload, Headers: map[string][]string{"Content-Type": {"application/json"}}}
+}
+
+// 对齐 MiniMax Code CLI 的严格请求体：只保留输入相关字段，剥离生成参数，
+// 并将字符串形式的 system 规范为 text 块数组，避免上游忽略。
+func buildCountTokensPayload(raw []byte, fallbackModel string) ([]byte, bool) {
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &in); err != nil || len(in) == 0 {
+		return nil, false
+	}
+	var model string
+	if v, ok := in["model"]; ok {
+		_ = json.Unmarshal(v, &model)
+	}
+	if model == "" {
+		model = fallbackModel
+	}
+	messages, hasMessages := in["messages"]
+	if model == "" || !hasMessages || len(bytes.TrimSpace(messages)) == 0 {
+		return nil, false
+	}
+	out := map[string]any{
+		"model":    model,
+		"messages": messages,
+		"stream":   false,
+	}
+	if sys := normalizeCountTokensSystem(in["system"]); sys != nil {
+		out["system"] = sys
+	}
+	if tools := sanitizeCountTokensTools(in["tools"]); tools != nil {
+		out["tools"] = tools
+	}
+	for _, key := range []string{"thinking", "tool_choice"} {
+		if v := bytes.TrimSpace(in[key]); len(v) > 0 && !bytes.Equal(v, []byte("null")) {
+			out[key] = json.RawMessage(v)
 		}
-		return n
 	}
-	total := 0
-	if n := contentTokens(body.System, count); n > 0 {
-		total += 4 + n
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, false
 	}
-	for _, msg := range body.Messages {
-		total += 4 + contentTokens(msg.Content, count)
-	}
-	for _, tool := range body.Tools {
-		total += 4 + count(tool.Name+"\n"+tool.Description+"\n"+compactJSON(tool.Schema))
-	}
-	payload, _ := json.Marshal(map[string]int{"input_tokens": max(1, total)})
-	return executorResponse{Payload: payload, Headers: map[string][]string{"Content-Type": {"application/json"}}}, nil
+	return encoded, true
 }
 
-func compactJSON(raw json.RawMessage) string {
-	var buf bytes.Buffer
-	_ = json.Compact(&buf, raw)
-	return buf.String()
-}
-
-func contentTokens(raw json.RawMessage, count func(string) int) int {
-	if len(raw) == 0 {
-		return 0
+func normalizeCountTokensSystem(raw json.RawMessage) any {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
 	}
-	if raw[0] == '"' {
+	if trimmed[0] == '"' {
 		var text string
-		_ = json.Unmarshal(raw, &text)
-		return count(text)
-	}
-	var blocks []struct {
-		Type, Text, Thinking, Name string
-		Input, Content             json.RawMessage
-	}
-	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return count(string(raw))
-	}
-	n := 0
-	for _, b := range blocks {
-		switch b.Type {
-		case "text":
-			n += count(b.Text)
-		case "thinking":
-			n += count(b.Thinking)
-		case "image", "video":
-			n += 4800
-		case "tool_use":
-			n += count(b.Name) + count(compactJSON(b.Input))
-		case "tool_result":
-			n += contentTokens(b.Content, count)
+		if json.Unmarshal(trimmed, &text) != nil || text == "" {
+			return nil
 		}
+		return []map[string]string{{"type": "text", "text": text}}
 	}
-	return n
+	if trimmed[0] == '[' {
+		return json.RawMessage(trimmed)
+	}
+	return nil
+}
+
+func sanitizeCountTokensTools(raw json.RawMessage) any {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil
+	}
+	var tools []map[string]json.RawMessage
+	if json.Unmarshal(trimmed, &tools) != nil {
+		return json.RawMessage(trimmed)
+	}
+	for _, tool := range tools {
+		delete(tool, "eager_input_streaming")
+	}
+	return tools
 }
