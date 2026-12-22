@@ -7,12 +7,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAccountCatalog(t *testing.T) {
 	old := httpClient
-	catalogs.Clear()
-	defer func() { httpClient = old; catalogs.Clear() }()
+	clearCatalogs()
+	defer func() { httpClient = old; clearCatalogs() }()
 	calls := 0
 	httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -42,10 +43,48 @@ func TestAccountCatalog(t *testing.T) {
 	}
 }
 
+func TestAccountCatalogExpiryAndPrune(t *testing.T) {
+	oldClient, oldNow := httpClient, catalogNow
+	clearCatalogs()
+	t.Cleanup(func() { httpClient, catalogNow = oldClient, oldNow; clearCatalogs() })
+
+	now := time.Date(2026, 12, 23, 2, 0, 0, 0, time.UTC)
+	catalogNow = func() time.Time { return now }
+	calls := 0
+	httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{
+			StatusCode: 200,
+			Body:       io.NopCloser(strings.NewReader(`{"ttlSeconds":60,"providers":[{"providerId":"minimax","config":{"models":{"MiniMax-M4":{"limit":{"context":1000000,"output":262144}}}}}]}`)),
+		}, nil
+	})}
+
+	modelsForAccount(context.Background(), storage{Region: "cn", AccessToken: "tok-old"})
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+	now = now.Add(59 * time.Second)
+	modelsForAccount(context.Background(), storage{Region: "cn", AccessToken: "tok-old"})
+	if calls != 1 {
+		t.Fatalf("expected cache hit before expiry, calls = %d", calls)
+	}
+	now = now.Add(time.Second)
+	modelsForAccount(context.Background(), storage{Region: "cn", AccessToken: "tok-new"})
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	catalogMu.Lock()
+	remaining := len(catalogs)
+	catalogMu.Unlock()
+	if remaining != 1 {
+		t.Fatalf("expired token entry was not pruned, len(catalogs) = %d", remaining)
+	}
+}
+
 func TestCatalogFallbackLogs(t *testing.T) {
 	oldClient, oldLog := httpClient, hostLog
-	catalogs.Clear()
-	t.Cleanup(func() { httpClient, hostLog = oldClient, oldLog; catalogs.Clear() })
+	clearCatalogs()
+	t.Cleanup(func() { httpClient, hostLog = oldClient, oldLog; clearCatalogs() })
 	type logEntry struct {
 		callback, level, msg string
 		fields               map[string]any

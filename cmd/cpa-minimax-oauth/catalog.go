@@ -57,7 +57,50 @@ func (c catalogConfig) chatModels() []modelInfo {
 	return out
 }
 
-var catalogs sync.Map
+type cachedCatalog struct {
+	models    []modelInfo
+	expiresAt time.Time
+}
+
+var (
+	catalogMu  sync.Mutex
+	catalogs   = map[[32]byte]cachedCatalog{}
+	catalogNow = time.Now
+)
+
+func loadCatalog(key [32]byte) ([]modelInfo, bool) {
+	now := catalogNow()
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	entry, ok := catalogs[key]
+	if !ok {
+		return nil, false
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(catalogs, key)
+		return nil, false
+	}
+	return entry.models, true
+}
+
+func storeCatalog(key [32]byte, models []modelInfo, ttl time.Duration) {
+	now := catalogNow()
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	// access_token 会定期轮换，写入时顺手回收已过期的旧 key，避免内存只增不减。
+	for k, entry := range catalogs {
+		if !now.Before(entry.expiresAt) {
+			delete(catalogs, k)
+		}
+	}
+	catalogs[key] = cachedCatalog{models: models, expiresAt: now.Add(ttl)}
+}
+
+func clearCatalogs() {
+	catalogMu.Lock()
+	clear(catalogs)
+	catalogMu.Unlock()
+}
 
 func logCatalogFallback(ctx context.Context, region string, status int, reason string) {
 	callbackID, _ := ctx.Value(callbackKey{}).(string)
@@ -67,8 +110,8 @@ func logCatalogFallback(ctx context.Context, region string, status int, reason s
 
 func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 	key := sha256.Sum256([]byte(st.Region + "\x00" + st.AccessToken))
-	if cached, ok := catalogs.Load(key); ok {
-		return cached.([]modelInfo)
+	if cached, ok := loadCatalog(key); ok {
+		return cached
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -115,9 +158,7 @@ func modelsForAccount(ctx context.Context, st storage) []modelInfo {
 		if ttl <= 0 {
 			ttl = 300
 		}
-		if _, loaded := catalogs.LoadOrStore(key, models); !loaded {
-			time.AfterFunc(time.Duration(min(ttl, 3600))*time.Second, func() { catalogs.Delete(key) })
-		}
+		storeCatalog(key, models, time.Duration(min(ttl, 3600))*time.Second)
 		return models
 	}
 	logCatalogFallback(ctx, region, resp.StatusCode, "provider_missing")
