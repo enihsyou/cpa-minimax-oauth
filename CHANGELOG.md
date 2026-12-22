@@ -2,7 +2,7 @@
 
 本文件记录 `cpa-minimax-oauth` 自 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/releases/tag/v0.6.1)（`b50bf092`）分叉独立维护以来的主要变更。
 
-## 未发布
+## [0.8.0-rc.1] - 2026-12-22
 
 ### 升级提示
 
@@ -67,5 +67,6 @@
 - 新增六平台（`darwin`/`linux`/`windows` × `amd64`/`arm64`）自动构建与打包发布工作流、插件契约验证、仓库隐私审计脚本及隔离 CPA 集成测试。
 - 精简 README 快速上手流程，拆分安装、客户端接入、额度规则、迁移冲突与开发发布文档。
 
+[0.8.0-rc.1]: https://github.com/enihsyou/cpa-minimax-oauth/compare/v0.7.1...v0.8.0-rc.1
 [0.7.1]: https://github.com/enihsyou/cpa-minimax-oauth/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/enihsyou/cpa-minimax-oauth/compare/b50bf092e70b96b58fd6d96db951a7be36f07225...v0.7.0
