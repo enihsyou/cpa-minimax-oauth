@@ -52,3 +52,14 @@ git push origin refs/tags/v0.7.0
 ## Token 计数
 
 CPA 将客户端的 `/v1/messages/count_tokens` 请求交给插件。插件按 MiniMax Code CLI 的请求体约定剔除生成参数并将字符串形式的 `system` 归一化为文本块数组后，直接通过宿主 HTTP 桥接转发到上游 `/messages/count_tokens`（超时 3 秒）。上游不可用、返回非 200 或响应异常时直接返回 `{"input_tokens": 0}`，不做本地分词回退，也不触发凭证冷却。实际计费和用量统计仍以 MiniMax 返回的 `usage` 为准。
+
+## 客户端版本与指纹风险
+
+[upstream.go](../cmd/cpa-minimax-oauth/upstream.go) 中硬编码了签到查询参数的 `desktop_version`（`mcodeVer`，随 MiniMax Code 版本维护）以及推理请求的 `User-Agent`（`desktopUA`）和默认 `X-Mavis-Agent-Id`；会话类请求头（`X-Mavis-Session-Id`、`X-Mavis-Turn-Id`、`X-Mavis-Turn-Phase` 等）仅在下游客户端传入时透传。
+
+需要注意两类潜在变化：
+
+- **客户端版本校验**：若 MiniMax 上调 `desktop_version` 下限或开始校验推理端版本号，固定常量会触发上游拒绝，必须更新并重新发布插件。
+- **非 MCode 客户端风控**：通过 CPA 接入的其他客户端通常不携带 `X-Mavis-*` 会话头，若上游后续加强客户端指纹校验，这类流量可能更早遇到限流或拦截。
+
+目前上游尚未强校验这些字段，为避免暴露多余配置项，暂不做配置化。若后续出现因版本过旧被拒或非 MCode 客户端被风控的情况，再按需补充版本号覆盖配置，或为缺少会话头的请求按账号派生稳定的兜底标识。
