@@ -7,10 +7,10 @@
 ## 主要功能
 
 - **独立设备码 OAuth 登录**：分别支持国内站和国际站，与本机 MCode 会话隔离，自动续期并在网络抖动时重试。
-- **动态模型发现与转发**：按账号实时拉取 MiniMax Code 官方模型目录（支持 M4、DeepSeek Flash、M3.1 Flash、M3 等），沿用官方模型 ID；支持 Anthropic Messages 流式/非流式转发、首包前瞬态错误单次重试、防上游静默切换模型拦截，以及上游 Token 计数透传。
+- **动态模型发现与转发**：按账号实时拉取 MiniMax Code 官方模型目录（支持 M4、DeepSeek Flash、M3.1 Flash 等），沿用官方模型 ID；支持 Anthropic Messages 流式/非流式转发、首包前瞬态错误单次重试、防上游静默切换模型拦截，以及上游 Token 计数透传。
 - **套餐额度与积分视图**：在 CPA 或 Oh My CPA 展示 M Plan / Token Plan 档位、到期日、5 小时与周额度、积分余额、7 天内过期提醒、可用重置卡（支持手动触发单次核销）和当日自动签到状态，支持按需展开积分明细。
 - **并发控制与每日签到**：支持为每份凭证设置并发上限，按北京时间每日自动签到。
-- **原生宿主集成**：全部上游流量走 CPA 宿主 HTTP 桥接，保留代理、取消和流式错误处理；不暴露自定义管理接口，提供六平台动态库。
+- **平台集成**：全部上游流量走 CPA 宿主 HTTP 桥接，保留代理、取消和流式错误处理；不暴露自定义管理接口，提供六平台动态库。
 
 本地开发、测试与构建请看[开发与发布指南](docs/development.md)。
 
@@ -44,7 +44,7 @@ plugins:
 
 ## 为什么用 OAuth
 
-同一个 M Plan 账号，通过订阅 API Key 调用时，MiniMax 网页上的来源是「订阅 API 调用」。用这个插件转发的 DeepSeek Flash 和 M3.1 Flash 请求，实测记在「MiniMax Code」名下，同时也能在 CPA 查到。
+同一个 M Plan 账号，通过订阅 API Key 调用时，MiniMax 网页上的来源是「订阅 API 调用」。用这个插件转发的 DeepSeek Flash 和 M4 请求，实测记在「MiniMax Code」名下，同时也能在 CPA 查到。
 
 来源会影响部分模型的[错峰优惠](https://platform.minimax.cn/docs/m-plan/off-peak-offer)。插件负责登录和转发，具体使用套餐额度还是积分、享受什么折扣，由 MiniMax 按账号、模型和时段结算。
 

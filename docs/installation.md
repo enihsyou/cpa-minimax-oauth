@@ -6,10 +6,10 @@
 
 从 [Releases](https://github.com/enihsyou/cpa-minimax-oauth/releases) 下载匹配 CPA 平台的 ZIP 和同一版本的 `checksums.txt`。支持 Linux、macOS 和 Windows 的 AMD64、ARM64。安装预发布版时也可用这个方法。
 
-以 Linux AMD64 为例，在下载目录执行以下命令（将示例版本号换成下载的版本），然后[安装动态库](#安装动态库)。
+以 Linux AMD64 为例，在下载目录执行以下命令（将 `<版本号>` 换成实际下载的版本，不带前缀 `v`），然后[安装动态库](#安装动态库)。
 
 ```bash
-VERSION=0.7.0
+VERSION="<版本号>"
 ZIP="cpa-minimax-oauth_${VERSION}_linux_amd64.zip"
 grep -F "  $ZIP" checksums.txt | sha256sum --check - && unzip "$ZIP" -d dist
 ```
@@ -65,7 +65,7 @@ plugins:
 
 后续手动升级已启用的插件时，CPA v8 支持无感热替换，无需重启容器或进程，但需要同时满足两个条件：
 
-1. **更换版本化文件名并移走旧文件**：将新动态库命名为带新版本号的文件（如 `cpa-minimax-oauth-v0.7.1.so`，放到对应的 `<插件目录>/<操作系统>/<架构>/` 目录中），同时删除或移走旧的 `.so`（例如改名为 `.bak`）。CPA 仅在检测到新旧插件文件路径不同时才会执行热替换；直接覆盖同名文件不会重新加载。
+1. **更换版本化文件名并移走旧文件**：将新动态库命名为带新版本号的文件（如 `cpa-minimax-oauth-v<版本号>.so`，放到对应的 `<插件目录>/<操作系统>/<架构>/` 目录中），同时删除或移走旧的 `.so`（例如改名为 `.bak`）。CPA 仅在检测到新旧插件文件路径不同时才会执行热替换；直接覆盖同名文件不会重新加载。
 2. **修改 `config.yaml` 触发重载**：CPA 的文件监听器监听的是 `config.yaml` 而非插件目录本身。放好新动态库后，更新一次 `config.yaml`（例如修改插件配置旁的版本注释）即可触发重新扫描，CPA 会自动卸载旧版并加载新版。确认 CPA 日志中出现新版本的 `pluginhost: plugin registered` 即表示替换完成。
 
 启用后，回到快速上手指南[登录 MiniMax](../README.md#登录-minimax)。
