@@ -31,7 +31,8 @@ fi
 
 echo "building ${PLUGIN_ID} v${VERSION} for ${GOOS}/${GOARCH}"
 CGO_ENABLED=1 GOOS="$GOOS" GOARCH="$GOARCH" \
-  go build -trimpath -buildmode=c-shared -ldflags="-X main.pluginVersion=$VERSION" -o "$OUT" ./cmd/cpa-minimax-oauth
+  go build -trimpath -buildmode=c-shared -ldflags="-s -w -X main.pluginVersion=$VERSION" -o "$OUT" ./cmd/cpa-minimax-oauth
+rm -f "dist/${PLUGIN_ID}.h"
 
 echo "artifact: $OUT"
 file "$OUT" 2>/dev/null || true
