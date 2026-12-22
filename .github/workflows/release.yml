@@ -50,7 +50,7 @@ jobs:
           - {os: ubuntu-22.04, goos: linux, arch: amd64}
           - {os: ubuntu-22.04-arm, goos: linux, arch: arm64}
           - {os: windows-2025, goos: windows, arch: amd64}
-          - {os: windows-11-arm, goos: windows, arch: arm64}
+          - {os: ubuntu-22.04, goos: windows, arch: arm64}
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -59,30 +59,30 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
-      - name: Setup MSYS2 CLANGARM64 toolchain
+      - name: Setup llvm-mingw toolchain (Windows ARM64)
         if: matrix.goos == 'windows' && matrix.arch == 'arm64'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: CLANGARM64
-          path-type: inherit
-          install: mingw-w64-clang-aarch64-toolchain
-      - name: Build and package (Windows ARM64)
-        if: matrix.goos == 'windows' && matrix.arch == 'arm64'
-        shell: msys2 {0}
+        shell: bash
         env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.arch }}
-          CC: clang
-        run: bash scripts/build.sh --package
+          LLVM_MINGW_VERSION: '20261215'
+          LLVM_MINGW_SHA256: '7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be'
+        run: |
+          archive="llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          url="https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/${archive}"
+          curl -fsSL "$url" -o "$RUNNER_TEMP/$archive"
+          echo "${LLVM_MINGW_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          "$RUNNER_TEMP/llvm-mingw/bin/aarch64-w64-mingw32-clang" --version
+          echo "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
+          echo "CC=aarch64-w64-mingw32-clang" >> "$GITHUB_ENV"
       - name: Build and package
-        if: matrix.goos != 'windows' || matrix.arch != 'arm64'
         shell: bash
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.arch }}
         run: bash scripts/build.sh --package
       - name: Load plugin and verify registration
-        if: runner.os != 'Windows' && !(runner.os == 'macOS' && matrix.arch == 'amd64')
+        if: matrix.goos != 'windows' && !(matrix.goos == 'darwin' && matrix.arch == 'amd64')
         shell: bash
         run: |
           lib=./dist/cpa-minimax-oauth.so
