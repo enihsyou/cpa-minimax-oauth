@@ -48,7 +48,7 @@ def inspect_zip(url: str) -> tuple[int, list[zipfile.ZipInfo]]:
     eocd = tail[idx : idx + 22]
     if len(eocd) < 22:
         raise RuntimeError("incomplete EOCD signature")
-    _, _, _, _, cd_size, cd_offset = struct.unpack("<IHHHHII", eocd)
+    _, _, _, _, _, cd_size, cd_offset, _ = struct.unpack("<IHHHHIIH", eocd)
 
     cd, _ = http_get(url, {"Range": f"bytes={cd_offset}-{cd_offset + cd_size - 1}"})
     infos: list[zipfile.ZipInfo] = []
