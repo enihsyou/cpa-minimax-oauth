@@ -60,9 +60,6 @@ func TestLoginIdentity(t *testing.T) {
 	if strings.Replace(auth.FileName, "-m-plan-build", "", 1) != cn || cn == global {
 		t.Fatal("fingerprint must depend only on region and account ID")
 	}
-	if got := buildAuthData(storage{Label: "Alice (123) · M Plan Build"}); got.Attributes["account_email"] != "Alice" {
-		t.Fatal("legacy display name exposed account details")
-	}
 	user = `{"user_info":{"real_user_id":"456","user_name":"小明 / ../ A"}}`
 	plan = `{"statusInfo":{"code":1}}`
 	if got := login(); got.Label != "小明 / ../ A" || got.FileName == cn || strings.ContainsAny(got.FileName, "/小明") {

@@ -16,9 +16,6 @@ import (
 
 const refreshSkew = 5 * time.Minute
 
-// 旧版标签包含账号 ID 和套餐，加载时仅提取昵称。
-var legacyLabel = regexp.MustCompile(`^(.+) \([0-9]+\)(?: · .+)?$`)
-
 var planSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 
 func loginIdentity(region string, m membership) (fileName, label string) {
@@ -94,7 +91,7 @@ func buildAuthData(st storage) authData {
 	if strings.EqualFold(st.Region, "global") {
 		portal = portalGlobal
 	}
-	name := legacyLabel.ReplaceAllString(st.Label, "$1")
+	name := strings.TrimSpace(st.Label)
 	label := firstNonEmpty(name, "MiniMax")
 	interval := strconv.Itoa(refreshIntervalSeconds(st))
 	auth := authData{
