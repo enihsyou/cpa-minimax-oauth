@@ -200,7 +200,7 @@ func fetchCredits(ctx context.Context, st storage) (*creditTotals, error) {
 		}
 	}
 	if !next.IsZero() {
-		totals.NextExpire = next.Format("2006-01-02 15:04")
+		totals.NextExpire = next.In(beijing).Format("2006-01-02 15:04")
 	}
 	for _, v := range []*float64{&totals.Remaining, &totals.Granted, &totals.Consumed, &totals.Expiring} {
 		*v = math.Round(*v*100) / 100
@@ -253,9 +253,10 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		out.Summary = append(out.Summary, quotaMetric{Key: "credits_expiring_7d", Label: "7 天内过期", Value: q.Expiring, Unit: "credits", Format: "number"})
 	}
 	out.Summary = append(out.Summary, extras...)
-	bucket := quotaBucket{Window: "余额", Description: strconv.FormatFloat(q.Remaining, 'f', -1, 64) + " 积分"}
-	if q.Granted > 0 {
-		bucket.RemainingFraction = q.Remaining / q.Granted
+	bucket := quotaBucket{
+		Window:            "余额",
+		RemainingFraction: clampQuotaFraction(q.Remaining, q.Granted),
+		Description:       strconv.FormatFloat(q.Remaining, 'f', -1, 64) + " 积分",
 	}
 	if q.NextExpire != "" {
 		bucket.Description += "，最近到期 " + q.NextExpire
@@ -263,6 +264,13 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	out.Groups = append(out.Groups, quotaGroup{DisplayName: "积分", Buckets: []quotaBucket{bucket}})
 	appendResetCardQuota(&out)
 	return out, nil
+}
+
+func clampQuotaFraction(remaining, total float64) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return min(max(remaining/total, 0), 1)
 }
 
 func appendResetCardQuota(out *quotaFetchResponse) {

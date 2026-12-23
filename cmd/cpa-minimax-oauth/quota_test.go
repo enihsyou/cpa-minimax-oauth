@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -295,5 +296,62 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 	res, err := handleQuotaReset(context.Background(), reqBytes)
 	if err != nil || res.(quotaResetResponse).Success || useCalls != 0 {
 		t.Fatalf("empty cards: %+v %v calls=%d", res, err, useCalls)
+	}
+}
+
+func TestClampQuotaFraction(t *testing.T) {
+	for _, tc := range []struct {
+		rem, total, want float64
+	}{
+		{0, 100, 0},
+		{-5, 100, 0},
+		{10, 0, 0},
+		{100, 100, 1},
+		{120, 100, 1},
+		{99.9, 100, 0.999},
+		{0.1, 100, 0.001},
+		{40.25, 50, 0.805},
+	} {
+		if got := clampQuotaFraction(tc.rem, tc.total); math.Abs(got-tc.want) > 1e-12 {
+			t.Errorf("clampQuotaFraction(%v, %v) = %v, want %v", tc.rem, tc.total, got, tc.want)
+		}
+	}
+}
+
+func TestCreditExpiryIsNotReset(t *testing.T) {
+	old := httpClient
+	t.Cleanup(func() { httpClient = old })
+
+	// 2030-01-01T16:30:00Z == 2030-01-02 00:30 UTC+8，跨零点校验时区一致性。
+	expireAt := time.Date(2030, 1, 1, 16, 30, 0, 0, time.UTC)
+	httpClient = &http.Client{Transport: quotaTransport(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/minimax-cloud/api/v1/credit/details":
+			body := fmt.Sprintf(`{"total_count":1,"details":[{"remaining_amount":"99.9","granted_amount":"100","consumed_amount":"0.1","expire_at_ms":%d}]}`, expireAt.UnixMilli())
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		default:
+			return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		}
+	})}
+	got, err := fetchQuota(context.Background(), storage{Region: "cn", AccessToken: "tok"})
+	if err != nil || len(got.Groups) != 1 || len(got.Groups[0].Buckets) != 1 {
+		t.Fatalf("unexpected quota: %+v %v", got, err)
+	}
+	b := got.Groups[0].Buckets[0]
+	if math.Abs(b.RemainingFraction-0.999) > 1e-12 {
+		t.Fatalf("expected fraction 0.999, got %v", b.RemainingFraction)
+	}
+	if b.ResetTime != "" {
+		t.Fatalf("expected no ResetTime, got %q", b.ResetTime)
+	}
+	if !strings.Contains(b.Description, "最近到期 2030-01-02 00:30") {
+		t.Fatalf("expected UTC+8 NextExpire in description, got %q", b.Description)
+	}
+}
+
+func TestPlanFractionPrecision(t *testing.T) {
+	buckets := planBuckets(map[string]any{"current_interval_remaining_percent": 0.1, "current_weekly_remaining_percent": 99.9}, time.Now())
+	if len(buckets) != 2 || math.Abs(buckets[0].RemainingFraction-0.001) > 1e-12 || math.Abs(buckets[1].RemainingFraction-0.999) > 1e-12 {
+		t.Fatalf("unexpected plan fractions: %+v", buckets)
 	}
 }

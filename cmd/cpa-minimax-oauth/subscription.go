@@ -362,7 +362,7 @@ func planBuckets(model map[string]any, now time.Time) []quotaBucket {
 			if !ok || pct < 0 || pct > 100 {
 				continue
 			}
-			b.RemainingFraction = pct / 100
+			b.RemainingFraction = clampQuotaFraction(pct, 100)
 			b.Description = fmt.Sprintf("剩余 %g%%", pct)
 		}
 		if ms, ok := model[w.reset].(float64); ok && ms >= 0 {
