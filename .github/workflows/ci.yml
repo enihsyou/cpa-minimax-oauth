@@ -36,9 +36,12 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: ./scripts/build.sh
-      - name: build test harness
+      - name: build and run ABI test harness
         env:
           CGO_ENABLED: "1"
-        run: go build -o /tmp/plugtest ./cmd/testharness
+        run: |
+          go build -o /tmp/plugtest ./cmd/testharness
+          ext=$([ "${{ matrix.goos }}" = "darwin" ] && echo dylib || echo so)
+          /tmp/plugtest "dist/cpa-minimax-oauth.${ext}"
       - uses: ./.github/actions/integration
         if: runner.os == 'Linux'
