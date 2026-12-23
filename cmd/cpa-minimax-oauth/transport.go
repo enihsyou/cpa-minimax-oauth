@@ -107,7 +107,7 @@ func (b *hostBody) Read(p []byte) (int, error) {
 		}
 		b.pending = chunk.Payload
 		if chunk.Error != "" {
-			b.end = errors.New(chunk.Error)
+			b.end = errors.New(redactText(chunk.Error))
 		} else if chunk.Done {
 			b.end = io.EOF
 		}

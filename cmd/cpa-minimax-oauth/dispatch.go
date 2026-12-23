@@ -109,7 +109,9 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		}
 		result, failure := execute(req, method == methodExecutorExecuteStream)
 		if failure != nil {
-			return json.Marshal(envelope{Error: failure})
+			sanitized := *failure
+			sanitized.Message = redactText(sanitized.Message)
+			return json.Marshal(envelope{Error: &sanitized})
 		}
 		return okEnvelope(result)
 	case methodExecutorCountTokens:

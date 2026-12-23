@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
+
 	"sync"
 	"time"
 )
@@ -56,7 +56,7 @@ func stopStreams() {
 func execute(req executorRequest, stream bool) (any, *envelopeError) {
 	st, err := decodeStorage(req.StorageJSON)
 	if err != nil {
-		return nil, &envelopeError{Code: "invalid_credential", Message: err.Error()}
+		return nil, &envelopeError{Code: "invalid_credential", Message: redactText(err.Error(), st.AccessToken, st.RefreshToken)}
 	}
 	if !stream {
 		return sendMessages(context.Background(), req, st, nil)
@@ -114,7 +114,7 @@ func sendMessages(parent context.Context, req executorRequest, st storage, heade
 	ctx = context.WithValue(ctx, callbackKey{}, req.HostCallbackID)
 	ctx = context.WithValue(ctx, streamKey{}, headers != nil)
 	if err := inference.acquire(ctx, req.AuthID); err != nil {
-		return nil, transportError(err)
+		return nil, transportError(err, st)
 	}
 	defer inference.release(req.AuthID)
 	upstream := requestedModel(req.Payload, req.Model)
@@ -138,7 +138,7 @@ func sendMessages(parent context.Context, req executorRequest, st storage, heade
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, transportError(ctx.Err())
+			return nil, transportError(ctx.Err(), st)
 		case <-timer.C:
 		}
 	}
@@ -148,11 +148,11 @@ func sendMessages(parent context.Context, req executorRequest, st storage, heade
 func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, headers chan<- http.Header, upstream string) (any, *envelopeError, bool) {
 	r, err := newMavisLLMRequest(ctx, messagesURL(st.Region), st.AccessToken, "text/event-stream, application/json, */*", req.Payload, req.Headers)
 	if err != nil {
-		return nil, transportError(err), false
+		return nil, transportError(err, st), false
 	}
 	resp, err := httpClient.Do(r)
 	if err != nil {
-		return nil, transportError(err), false
+		return nil, transportError(err, st), false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
@@ -172,7 +172,7 @@ func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, head
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, transportError(err), false
+		return nil, transportError(err, st), false
 	}
 	if got := echoedModel(body); got != "" && got != upstream {
 		return nil, rejection(req, st, 400, nil, modelMismatch), false
@@ -180,12 +180,12 @@ func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, head
 	return executorResponse{Payload: body, Headers: responseHeaders("application/json", resp.Header)}, nil, false
 }
 
-func transportError(err error) *envelopeError {
+func transportError(err error, st storage) *envelopeError {
 	code := "transient_transport"
 	if errors.Is(err, context.Canceled) {
 		code = "connection_lifecycle"
 	}
-	return &envelopeError{Code: code, HTTPStatus: 502, Message: err.Error()}
+	return &envelopeError{Code: code, HTTPStatus: 502, Message: redactText(err.Error(), st.AccessToken, st.RefreshToken)}
 }
 
 // CPA 的 Anthropic 转换器按行接收 data:，不能整帧发送。
@@ -244,13 +244,13 @@ func forwardLines(body io.Reader, req executorRequest, st storage, upstream stri
 			for _, held := range pending {
 				emitted = true
 				if err := emit(held); err != nil {
-					return emitted, &envelopeError{Code: "connection_lifecycle", Message: err.Error()}
+					return emitted, &envelopeError{Code: "connection_lifecycle", Message: redactText(err.Error(), st.AccessToken, st.RefreshToken)}
 				}
 			}
 			pending = nil
 			emitted = true
 			if emitErr := emit(line); emitErr != nil {
-				return emitted, &envelopeError{Code: "connection_lifecycle", Message: emitErr.Error()}
+				return emitted, &envelopeError{Code: "connection_lifecycle", Message: redactText(emitErr.Error(), st.AccessToken, st.RefreshToken)}
 			}
 		}
 		if err != nil {
@@ -281,14 +281,5 @@ func sanitizeErrorReason(err error, st storage) string {
 }
 
 func sanitizeLogValue(text string, st storage) string {
-	for _, secret := range []string{st.AccessToken, st.RefreshToken} {
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, "[REDACTED]")
-		}
-	}
-	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 200 {
-		text = text[:200] + "..."
-	}
-	return text
+	return redactLogValue(text, st.AccessToken, st.RefreshToken)
 }

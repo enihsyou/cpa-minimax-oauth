@@ -457,11 +457,7 @@ func rejection(req executorRequest, st storage, status int, headers http.Header,
 
 // 网关可能回显账号和请求内容。日志和客户端只使用已知错误类型与数字诊断字段。
 func rejectionDetails(model string, st storage, status int, headers http.Header, body string) (*envelopeError, map[string]any) {
-	for _, secret := range []string{st.AccessToken, st.RefreshToken} {
-		if secret != "" {
-			model = strings.ReplaceAll(model, secret, "[REDACTED]")
-		}
-	}
+	model = redactText(model, st.AccessToken, st.RefreshToken)
 	var info struct {
 		Code  int
 		Error struct{ Type string }

@@ -210,7 +210,7 @@ func hostCall(method string, req any) (json.RawMessage, error) {
 	}
 	if !env.OK {
 		if env.Error != nil {
-			return nil, fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
+			return nil, fmt.Errorf("%s: %s", env.Error.Code, redactText(env.Error.Message))
 		}
 		return nil, fmt.Errorf("host call %s returned an error", method)
 	}
@@ -223,8 +223,8 @@ var hostLog = func(callbackID, level, message string, fields map[string]any) {
 	_, _ = hostCall(methodHostLog, hostLogRequest{
 		HostCallbackID: callbackID,
 		Level:          level,
-		Message:        message,
-		Fields:         fields,
+		Message:        redactText(message),
+		Fields:         redactFields(fields),
 	})
 }
 
@@ -241,7 +241,7 @@ func errorEnvelope(code, message string) []byte {
 }
 
 func errorEnvelopeWithStatus(code, message string, status int) []byte {
-	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: message, HTTPStatus: status}})
+	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: redactText(message), HTTPStatus: status}})
 	return raw
 }
 
