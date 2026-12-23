@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -161,5 +163,74 @@ func TestRejectionPrivacy(t *testing.T) {
 		if strings.HasPrefix(body, "{") && (fields["business_code"] != 2053 || !strings.Contains(detail.Message, "2053")) {
 			t.Fatal("missing business code")
 		}
+	}
+}
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
+
+func TestStreamInterruptLogsSanitizedReason(t *testing.T) {
+	oldLog := hostLog
+	t.Cleanup(func() { hostLog = oldLog })
+
+	var mu sync.Mutex
+	var gotLevel, gotMsg string
+	var gotFields map[string]any
+	hostLog = func(_ string, level, msg string, fields map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		gotLevel, gotMsg, gotFields = level, msg, fields
+	}
+
+	st := storage{AccessToken: "secret-access-token"}
+	emitted, failure := forwardLines(failingReader{err: errors.New("reset by peer secret-access-token")}, executorRequest{Model: "MiniMax-M4"}, st, "MiniMax-M4", nil)
+	if emitted || failure == nil || failure.Code != "stream_truncated" {
+		t.Fatalf("unexpected result: emitted=%v failure=%+v", emitted, failure)
+	}
+	if gotLevel != "warn" || !strings.Contains(gotMsg, "reset by peer") || strings.Contains(gotMsg, "secret-access-token") {
+		t.Fatalf("unexpected stream log: level=%s msg=%q fields=%+v", gotLevel, gotMsg, gotFields)
+	}
+}
+
+func TestStreamPanicRecoveryUnblocksHeaders(t *testing.T) {
+	oldClient, oldLog := httpClient, hostLog
+	t.Cleanup(func() {
+		httpClient, hostLog = oldClient, oldLog
+		stopStreams()
+	})
+
+	logged := make(chan string, 1)
+	hostLog = func(_ string, level, msg string, _ map[string]any) {
+		if level == "error" {
+			select {
+			case logged <- msg:
+			default:
+			}
+		}
+	}
+	httpClient = &http.Client{Transport: quotaTransport(func(*http.Request) (*http.Response, error) {
+		panic("private request body")
+	})}
+	startStreams()
+	req := executorRequest{
+		AuthID:      "a1",
+		StreamID:    "s1",
+		Model:       "MiniMax-M4",
+		StorageJSON: encodeStorage(storage{AccessToken: "tok"}),
+		Payload:     []byte(`{"model":"MiniMax-M4"}`),
+	}
+	res, failure := execute(req, true)
+	if failure != nil || res == nil {
+		t.Fatalf("execute should not deadlock or fail synchronously: res=%v failure=%+v", res, failure)
+	}
+	stopStreams()
+	select {
+	case msg := <-logged:
+		if !strings.Contains(msg, "executor.stream") || !strings.Contains(msg, "panic_type=string") || strings.Contains(msg, "private request body") {
+			t.Fatalf("unexpected panic log: %q", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected panic recovery log")
 	}
 }

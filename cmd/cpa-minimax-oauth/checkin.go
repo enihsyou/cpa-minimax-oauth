@@ -325,9 +325,7 @@ func setCheckinScheduler(enabled bool, clock time.Time) {
 			case <-timer.C:
 				delay := nextCheckinDelay(clock)
 				if delay == 0 {
-					callCtx, finish := context.WithTimeout(ctx, 2*time.Minute)
-					runCheckin(callCtx)
-					finish()
+					runCheckinSafe(ctx)
 					delay = nextCheckinDelay(clock)
 					if delay == 0 {
 						delay = 20 * time.Minute
@@ -337,6 +335,17 @@ func setCheckinScheduler(enabled bool, clock time.Time) {
 			}
 		}
 	}()
+}
+
+func runCheckinSafe(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			logRecoveredPanic("", "checkin.scheduler", r)
+		}
+	}()
+	callCtx, finish := context.WithTimeout(ctx, 2*time.Minute)
+	defer finish()
+	runCheckin(callCtx)
 }
 
 // 在宿主释放 C 回调之前，等定时任务退出。重新注册时可再次启动。

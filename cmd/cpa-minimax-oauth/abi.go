@@ -54,6 +54,8 @@ import "C"
 import (
 	"encoding/json"
 	"fmt"
+	"runtime/debug"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -85,8 +87,13 @@ type envelopeError struct {
 func main() {}
 
 //export cliproxy_plugin_init
-func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_api) C.int {
-	if plugin == nil {
+func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_api) (rc C.int) {
+	defer func() {
+		if r := recover(); r != nil {
+			rc = 1
+		}
+	}()
+	if host == nil || plugin == nil || uint32(host.abi_version) != abiVersion {
 		return 1
 	}
 	hostMu.Lock()
@@ -101,7 +108,7 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 }
 
 //export cliproxyPluginCall
-func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t, response *C.cliproxy_buffer) C.int {
+func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t, response *C.cliproxy_buffer) (rc C.int) {
 	if response != nil {
 		response.ptr = nil
 		response.len = 0
@@ -110,11 +117,19 @@ func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t,
 		writeResponse(response, errorEnvelope("invalid_method", "method is required"))
 		return 1
 	}
+	methodName := C.GoString(method)
+	defer func() {
+		if r := recover(); r != nil {
+			logRecoveredPanic("", methodName, r)
+			writeResponse(response, errorEnvelopeWithStatus("plugin_panic", fmt.Sprintf("plugin panic in %s", methodName), 500))
+			rc = 1
+		}
+	}()
 	var requestBytes []byte
 	if request != nil && requestLen > 0 {
 		requestBytes = C.GoBytes(unsafe.Pointer(request), C.int(requestLen))
 	}
-	raw, errHandle := handleMethod(C.GoString(method), requestBytes)
+	raw, errHandle := handleMethod(methodName, requestBytes)
 	if errHandle != nil {
 		writeResponse(response, errorEnvelope("plugin_error", errHandle.Error()))
 		return 1
@@ -132,11 +147,16 @@ func cliproxyPluginFree(ptr unsafe.Pointer, len C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
+	defer func() {
+		if r := recover(); r != nil {
+			logRecoveredPanic("", "plugin.shutdown", r)
+		}
+		hostMu.Lock()
+		hostAPI = nil
+		hostMu.Unlock()
+	}()
 	stopStreams()
 	stopCheckinScheduler()
-	hostMu.Lock()
-	hostAPI = nil
-	hostMu.Unlock()
 }
 
 func writeResponse(response *C.cliproxy_buffer, raw []byte) {
@@ -173,6 +193,9 @@ func hostCall(method string, req any) (json.RawMessage, error) {
 	}
 	var buf C.cliproxy_buffer
 	if rc := C.mm_host_call(api, cMethod, payload, C.size_t(len(raw)), &buf); rc != 0 {
+		if buf.ptr != nil {
+			C.mm_host_free(api, buf.ptr, buf.len)
+		}
 		return nil, fmt.Errorf("host call %s failed with code %d", method, int(rc))
 	}
 	if buf.ptr == nil {
@@ -214,6 +237,29 @@ func okEnvelope(v any) ([]byte, error) {
 }
 
 func errorEnvelope(code, message string) []byte {
-	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: message}})
+	return errorEnvelopeWithStatus(code, message, 0)
+}
+
+func errorEnvelopeWithStatus(code, message string, status int) []byte {
+	raw, _ := json.Marshal(envelope{OK: false, Error: &envelopeError{Code: code, Message: message, HTTPStatus: status}})
 	return raw
+}
+
+// logRecoveredPanic 记录插件内被兜住的 panic，避免跨 CGO 边界带崩宿主进程。
+// 构建启用了 -s -w，日志保留简短调用栈便于排查。
+func logRecoveredPanic(callbackID, scope string, recovered any) {
+	stack := compactStack(debug.Stack(), 8)
+	hostLog(callbackID, "error", fmt.Sprintf("minimax plugin panic scope=%s panic_type=%T stack=%s", scope, recovered, stack), map[string]any{
+		"scope":      scope,
+		"panic_type": fmt.Sprintf("%T", recovered),
+		"stack":      stack,
+	})
+}
+
+func compactStack(raw []byte, maxLines int) string {
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+	}
+	return strings.Join(lines, " | ")
 }

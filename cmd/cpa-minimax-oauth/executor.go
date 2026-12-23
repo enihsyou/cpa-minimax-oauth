@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -71,9 +73,16 @@ func execute(req executorRequest, stream bool) (any, *envelopeError) {
 	headers := make(chan http.Header, 1)
 	ctx := streams.ctx
 	streams.active.Go(func() {
-		_, failure := sendMessages(ctx, req, st, headers)
-		close(headers)
-		_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: req.StreamID, ErrorDetail: failure})
+		var failure *envelopeError
+		defer func() {
+			if r := recover(); r != nil {
+				logRecoveredPanic(req.HostCallbackID, "executor.stream", r)
+				failure = &envelopeError{Code: "plugin_panic", HTTPStatus: 500, Message: "minimax stream panic"}
+			}
+			close(headers)
+			_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: req.StreamID, ErrorDetail: failure})
+		}()
+		_, failure = sendMessages(ctx, req, st, headers)
 	})
 	streams.Unlock()
 	return map[string]http.Header{"headers": <-headers}, nil
@@ -112,6 +121,16 @@ func sendMessages(parent context.Context, req executorRequest, st storage, heade
 	for attempt := range 2 {
 		res, failure, emitted := sendMessagesOnce(ctx, req, st, headers, upstream)
 		if failure == nil || emitted || attempt == 1 || !retryableRejection(failure) {
+			if failure != nil && failure.Code == "transient_transport" {
+				reason := sanitizeLogValue(failure.Message, st)
+				model := sanitizeLogValue(req.Model, st)
+				hostLog(req.HostCallbackID, "warn", fmt.Sprintf("minimax transport failed model=%s stream=%v attempt=%d reason=%s", model, headers != nil, attempt+1, reason), map[string]any{
+					"model":   model,
+					"stream":  headers != nil,
+					"attempt": attempt + 1,
+					"reason":  reason,
+				})
+			}
 			return res, failure
 		}
 		delay := max(transientRetryDelay, time.Duration(failure.RetryAfterSeconds)*time.Second)
@@ -238,7 +257,38 @@ func forwardLines(body io.Reader, req executorRequest, st storage, upstream stri
 			if complete && err == io.EOF {
 				return emitted, nil
 			}
+			reason := sanitizeErrorReason(err, st)
+			model := sanitizeLogValue(req.Model, st)
+			hostLog(req.HostCallbackID, "warn", fmt.Sprintf("minimax stream interrupted model=%s emitted=%v complete=%v reason=%s", model, emitted, complete, reason), map[string]any{
+				"model":    model,
+				"emitted":  emitted,
+				"complete": complete,
+				"reason":   reason,
+			})
 			return emitted, &envelopeError{Code: "stream_truncated", HTTPStatus: 502, Message: "MiniMax stream ended before completion"}
 		}
 	}
+}
+
+func sanitizeErrorReason(err error, st storage) string {
+	if err == nil {
+		return "unknown"
+	}
+	if errors.Is(err, io.EOF) {
+		return "unexpected_eof"
+	}
+	return sanitizeLogValue(err.Error(), st)
+}
+
+func sanitizeLogValue(text string, st storage) string {
+	for _, secret := range []string{st.AccessToken, st.RefreshToken} {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "[REDACTED]")
+		}
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	if len(text) > 200 {
+		text = text[:200] + "..."
+	}
+	return text
 }
