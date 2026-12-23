@@ -149,7 +149,7 @@ func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (
 		return nil, errPollRetry
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests {
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout {
 		return nil, errPollRetry
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -157,12 +157,18 @@ func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (
 		return nil, errPollRetry
 	}
 	var out tokenResponse
-	if json.Unmarshal(raw, &out) != nil {
+	decodeErr := json.Unmarshal(raw, &out)
+	if resp.StatusCode == http.StatusTooManyRequests && (decodeErr != nil || out.Error != "slow_down") {
+		return nil, errPollRetry
+	}
+	if decodeErr != nil {
 		return nil, fmt.Errorf("invalid token response (HTTP %d)", resp.StatusCode)
 	}
 	switch out.Error {
-	case "authorization_pending", "slow_down":
+	case "authorization_pending":
 		return nil, errPollPending
+	case "slow_down":
+		return nil, errPollSlowDown
 	case "temporarily_unavailable", "server_error":
 		return nil, errPollRetry
 	case "access_denied", "expired_token", "invalid_grant":
@@ -175,8 +181,9 @@ func pollDeviceToken(ctx context.Context, region, deviceCode, verifier string) (
 }
 
 var (
-	errPollPending = errors.New("device authorization pending")
-	errPollRetry   = errors.New("device authorization temporarily unavailable")
+	errPollPending  = errors.New("device authorization pending")
+	errPollSlowDown = errors.New("device authorization slow down")
+	errPollRetry    = errors.New("device authorization temporarily unavailable")
 )
 
 func refreshAccessToken(ctx context.Context, region, refreshToken string) (*tokenResponse, error) {

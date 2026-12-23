@@ -173,16 +173,27 @@ func handleAuthParse(request []byte) (any, error) {
 // 而 device_code + PKCE verifier 一起 JSON+base64 就有 150+ 字符，会被宿主判成
 // "invalid oauth state: too long" 并直接 502。所以真实状态留在插件内存里，
 // State 只放一个 32 位十六进制的短 token。
+const (
+	defaultLoginPollInterval = 5 * time.Second
+	maxLoginPollInterval     = 60 * time.Second
+	retryLoginPollBackoff    = 10 * time.Second
+)
+
 type pendingLogin struct {
+	mu         sync.Mutex
 	Region     string
 	DeviceCode string
 	Verifier   string
 	ExpiresAt  time.Time
+	Interval   time.Duration
+	NextPoll   time.Time
+	Complete   *authLoginPollResponse
 }
 
 var (
-	loginMu       sync.Mutex
-	pendingLogins = map[string]*pendingLogin{}
+	completedLoginTTL = 30 * time.Second
+	loginMu           sync.Mutex
+	pendingLogins     = map[string]*pendingLogin{}
 )
 
 func newLoginToken() (string, error) {
@@ -197,8 +208,9 @@ func savePendingLogin(token string, session *pendingLogin) {
 	loginMu.Lock()
 	defer loginMu.Unlock()
 	// 顺带清理过期会话，避免面板上反复发起登录把 map 撑大。
+	now := time.Now()
 	for key, existing := range pendingLogins {
-		if existing.ExpiresAt.Before(time.Now()) {
+		if !existing.ExpiresAt.After(now) {
 			delete(pendingLogins, key)
 		}
 	}
@@ -209,7 +221,11 @@ func lookupPendingLogin(token string) *pendingLogin {
 	loginMu.Lock()
 	defer loginMu.Unlock()
 	session := pendingLogins[token]
-	if session == nil || session.ExpiresAt.Before(time.Now()) {
+	if session == nil {
+		return nil
+	}
+	if !session.ExpiresAt.After(time.Now()) {
+		delete(pendingLogins, token)
 		return nil
 	}
 	return session
@@ -243,12 +259,17 @@ func handleAuthLoginStart(ctx context.Context, request []byte) (any, error) {
 	if expiresIn <= 0 {
 		expiresIn = 600
 	}
+	interval := defaultLoginPollInterval
+	if code.Interval > 0 {
+		interval = min(time.Duration(code.Interval)*time.Second, maxLoginPollInterval)
+	}
 	expiresAt := time.Now().Add(time.Duration(expiresIn) * time.Second).UTC()
 	savePendingLogin(token, &pendingLogin{
 		Region:     region,
 		DeviceCode: code.DeviceCode,
 		Verifier:   verifier,
 		ExpiresAt:  expiresAt,
+		Interval:   interval,
 	})
 
 	url := firstNonEmpty(code.VerificationURIComplete, code.VerificationURI)
@@ -278,19 +299,44 @@ func handleAuthLoginPoll(ctx context.Context, request []byte) (any, error) {
 		return authLoginPollResponse{Status: "error", Message: "登录会话已过期或不存在（宿主重启也会丢弃），请重新发起登录"}, nil
 	}
 
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	now := time.Now()
+	if !session.ExpiresAt.After(now) {
+		dropPendingLogin(token)
+		return authLoginPollResponse{Status: "error", Message: "登录会话已过期或不存在（宿主重启也会丢弃），请重新发起登录"}, nil
+	}
+	if session.Complete != nil {
+		return *session.Complete, nil
+	}
+	if now.Before(session.NextPoll) {
+		return authLoginPollResponse{Status: "pending", Message: "等待浏览器里确认授权"}, nil
+	}
+	interval := session.Interval
+	if interval <= 0 {
+		interval = defaultLoginPollInterval
+	}
+
 	tok, errPoll := pollDeviceToken(ctx, session.Region, session.DeviceCode, session.Verifier)
 	if errPoll != nil {
+		now = time.Now()
 		switch errPoll {
+		case errPollSlowDown:
+			// RFC 8628 §3.5 要求收到 slow_down 后在原间隔基础上增加 5 秒。
+			session.Interval = min(interval+5*time.Second, maxLoginPollInterval)
+			session.NextPoll = now.Add(session.Interval)
+			return authLoginPollResponse{Status: "pending", Message: "等待浏览器里确认授权"}, nil
 		case errPollRetry:
+			session.NextPoll = now.Add(max(interval, retryLoginPollBackoff))
 			return authLoginPollResponse{Status: "pending", Message: "授权服务暂时不可用，稍后重试"}, nil
 		case errPollPending:
+			session.NextPoll = now.Add(interval)
 			return authLoginPollResponse{Status: "pending", Message: "等待浏览器里确认授权"}, nil
 		}
 		// 设备码作废或被拒绝，会话没必要再留。
 		dropPendingLogin(token)
 		return authLoginPollResponse{Status: "error", Message: errPoll.Error()}, nil
 	}
-	dropPendingLogin(token)
 
 	expiresAt := time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
 	if tok.ExpiresIn <= 0 {
@@ -310,7 +356,31 @@ func handleAuthLoginPoll(ctx context.Context, request []byte) (any, error) {
 	st.Label = label
 	auth := buildAuthData(st)
 	auth.ID, auth.FileName = fileName, fileName
-	return authLoginPollResponse{Status: "success", Auth: auth}, nil
+	out := authLoginPollResponse{Status: "success", Auth: auth}
+	session.Complete = &out
+	session.DeviceCode, session.Verifier = "", ""
+	// 只为宿主短时间内重复查询保留凭证，停机时也要释放。
+	loginMu.Lock()
+	if until := time.Now().Add(completedLoginTTL); until.Before(session.ExpiresAt) {
+		session.ExpiresAt = until
+	}
+	loginMu.Unlock()
+	if !lifecycle.spawn(func(work context.Context) {
+		timer := time.NewTimer(time.Until(session.ExpiresAt))
+		defer timer.Stop()
+		select {
+		case <-work.Done():
+		case <-timer.C:
+		}
+		loginMu.Lock()
+		if pendingLogins[token] == session {
+			delete(pendingLogins, token)
+		}
+		loginMu.Unlock()
+	}) {
+		dropPendingLogin(token)
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------- auth.refresh
