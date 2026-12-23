@@ -60,7 +60,7 @@ func executeWithContext(ctx context.Context, req executorRequest, stream bool) (
 				failure = &envelopeError{Code: "plugin_panic", HTTPStatus: 500, Message: "minimax stream panic"}
 			}
 			close(headers)
-			_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: req.StreamID, ErrorDetail: failure})
+			closeDownstreamStream(req.StreamID, failure, st)
 		}()
 		_, failure = sendMessages(workCtx, req, st, headers)
 	})
@@ -68,6 +68,25 @@ func executeWithContext(ctx context.Context, req executorRequest, stream bool) (
 		return nil, &envelopeError{Code: "plugin_quiescing", HTTPStatus: 503, Message: "plugin is stopping"}
 	}
 	return map[string]http.Header{"headers": <-headers}, nil
+}
+
+func emitStreamChunk(streamID string, payload []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), hostEmitTimeout)
+	defer cancel()
+	_, err := hostCallContext(ctx, methodHostStreamEmit, streamEmitRequest{StreamID: streamID, Payload: payload})
+	return err
+}
+
+func closeDownstreamStream(streamID string, failure *envelopeError, st storage) {
+	var detail *envelopeError
+	if failure != nil {
+		copied := *failure
+		copied.Message = redactText(copied.Message, st.AccessToken, st.RefreshToken)
+		detail = &copied
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), hostEmitTimeout)
+	defer cancel()
+	_, _ = hostCallContext(ctx, methodHostStreamClose, streamCloseRequest{StreamID: streamID, ErrorDetail: detail})
 }
 
 func responseHeaders(contentType string, upstream http.Header) http.Header {
@@ -147,8 +166,7 @@ func sendMessagesOnce(ctx context.Context, req executorRequest, st storage, head
 				headers <- responseHeaders("text/event-stream", resp.Header)
 				headers = nil
 			}
-			_, err := hostCall(methodHostStreamEmit, streamEmitRequest{StreamID: req.StreamID, Payload: line})
-			return err
+			return emitStreamChunk(req.StreamID, line)
 		})
 		return nil, failure, emitted
 	}

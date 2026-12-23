@@ -41,7 +41,9 @@ func (s *requestSlots) acquire(ctx context.Context, id string) error {
 		}
 		select {
 		case <-poll:
-			raw, err := hostCall("host.context.done", map[string]string{"host_callback_id": callback})
+			pollCtx, cancel := context.WithTimeout(ctx, hostEmitTimeout)
+			raw, err := hostCallContext(pollCtx, "host.context.done", map[string]string{"host_callback_id": callback})
+			cancel()
 			var state struct{ Done bool }
 			if err != nil || json.Unmarshal(raw, &state) != nil || state.Done {
 				s.mu.Lock()
