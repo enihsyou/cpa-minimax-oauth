@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -290,7 +292,195 @@ func TestHostCallbackBoundedTimeoutAndLateAbandon(t *testing.T) {
 	})
 }
 
+func TestStreamThreePhaseLimitsAndMaxResponseBytes(t *testing.T) {
+	req := executorRequest{
+		AuthID:   "a1",
+		StreamID: "down-1",
+		Model:    "MiniMax-M4",
+		Payload:  []byte(`{"model":"MiniMax-M4","messages":[]}`),
+	}
+	st := storage{Region: "cn", AccessToken: "tok"}
+
+	t.Run("open timeout cuts stalled stream open", func(t *testing.T) {
+		oldClient, oldOpen, oldIdle, oldMax := httpClient, streamOpenTimeout, streamIdleTimeout, maxStreamDuration
+		streamOpenTimeout = 40 * time.Millisecond
+		streamIdleTimeout = time.Second
+		maxStreamDuration = 5 * time.Second
+		t.Cleanup(func() {
+			httpClient, streamOpenTimeout, streamIdleTimeout, maxStreamDuration = oldClient, oldOpen, oldIdle, oldMax
+		})
+
+		httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})}
+		_, failure := sendMessages(context.Background(), req, st, make(chan http.Header, 1))
+		if failure == nil || !strings.Contains(failure.Message, errStreamOpenTimeout.Error()) {
+			t.Fatalf("expected open timeout cause, got %+v", failure)
+		}
+	})
+
+	t.Run("idle timeout fires on silent upstream but ignores slow downstream emit", func(t *testing.T) {
+		oldClient, oldRaw, oldOpen, oldIdle, oldMax := httpClient, rawHostCall, streamOpenTimeout, streamIdleTimeout, maxStreamDuration
+		streamOpenTimeout = time.Second
+		streamIdleTimeout = 70 * time.Millisecond
+		maxStreamDuration = 5 * time.Second
+		t.Cleanup(func() {
+			httpClient, rawHostCall, streamOpenTimeout, streamIdleTimeout, maxStreamDuration = oldClient, oldRaw, oldOpen, oldIdle, oldMax
+		})
+
+		// 1) 上游静默超时。
+		rawHostCall = func(string, []byte) ([]byte, error) { return mustHostOK(struct{}{}), nil }
+		httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+			pr, pw := io.Pipe()
+			go func() {
+				defer pw.Close()
+				_, _ = io.WriteString(pw, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\n")
+				<-r.Context().Done()
+				_ = pw.CloseWithError(r.Context().Err())
+			}()
+			return &http.Response{StatusCode: 200, Body: pr}, nil
+		})}
+		_, failure := sendMessages(context.Background(), req, st, make(chan http.Header, 1))
+		if failure == nil || !strings.Contains(failure.Message, errStreamIdleTimeout.Error()) {
+			t.Fatalf("expected idle timeout cause, got %+v", failure)
+		}
+
+		// 2) 下游 emit 耗时超过 streamIdleTimeout，但上游本身按时吐数据，不应触发静默超时。
+		var emitCount atomic.Int32
+		rawHostCall = func(method string, _ []byte) ([]byte, error) {
+			if method == methodHostStreamEmit {
+				emitCount.Add(1)
+				time.Sleep(110 * time.Millisecond)
+			}
+			return mustHostOK(struct{}{}), nil
+		}
+		httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+			pr, pw := io.Pipe()
+			go func() {
+				defer pw.Close()
+				_, _ = io.WriteString(pw, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\n")
+				_, _ = io.WriteString(pw, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\"}\n\n")
+				_, _ = io.WriteString(pw, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			}()
+			return &http.Response{StatusCode: 200, Body: pr}, nil
+		})}
+		_, failure = sendMessages(context.Background(), req, st, make(chan http.Header, 1))
+		if failure != nil || emitCount.Load() == 0 {
+			t.Fatalf("slow downstream emit should not trigger upstream idle timeout: failure=%+v emits=%d", failure, emitCount.Load())
+		}
+	})
+
+	t.Run("max stream duration cuts active stream", func(t *testing.T) {
+		oldClient, oldRaw, oldOpen, oldIdle, oldMax := httpClient, rawHostCall, streamOpenTimeout, streamIdleTimeout, maxStreamDuration
+		streamOpenTimeout = time.Second
+		streamIdleTimeout = time.Second
+		maxStreamDuration = 80 * time.Millisecond
+		t.Cleanup(func() {
+			httpClient, rawHostCall, streamOpenTimeout, streamIdleTimeout, maxStreamDuration = oldClient, oldRaw, oldOpen, oldIdle, oldMax
+		})
+
+		rawHostCall = func(string, []byte) ([]byte, error) { return mustHostOK(struct{}{}), nil }
+		httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+			pr, pw := io.Pipe()
+			go func() {
+				defer pw.Close()
+				_, _ = io.WriteString(pw, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\n")
+				ticker := time.NewTicker(15 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-r.Context().Done():
+						_ = pw.CloseWithError(r.Context().Err())
+						return
+					case <-ticker.C:
+						if _, err := io.WriteString(pw, "data: {\"type\":\"ping\"}\n\n"); err != nil {
+							return
+						}
+					}
+				}
+			}()
+			return &http.Response{StatusCode: 200, Body: pr}, nil
+		})}
+		_, failure := sendMessages(context.Background(), req, st, make(chan http.Header, 1))
+		if failure == nil || !strings.Contains(failure.Message, errMaxStreamDuration.Error()) {
+			t.Fatalf("expected max stream duration cause, got %+v", failure)
+		}
+	})
+
+	t.Run("max response bytes caps non-stream and stream", func(t *testing.T) {
+		oldClient, oldMax := httpClient, maxResponseBytes
+		maxResponseBytes = 128
+		t.Cleanup(func() { httpClient, maxResponseBytes = oldClient, oldMax })
+
+		httpClient = &http.Client{Transport: quotaTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"model":"MiniMax-M4","text":"` + strings.Repeat("a", 256) + `"}`))}, nil
+		})}
+		_, failure := sendMessages(context.Background(), req, st, nil)
+		if failure == nil || !strings.Contains(failure.Message, "max response size") {
+			t.Fatalf("expected non-stream size limit error, got %+v", failure)
+		}
+
+		var mu sync.Mutex
+		var emitted int
+		_, streamFailure := forwardLines(
+			strings.NewReader("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"MiniMax-M4\"}}\n\ndata: "+strings.Repeat("b", 200)+"\n"),
+			req, st, "MiniMax-M4",
+			func([]byte) error {
+				mu.Lock()
+				emitted++
+				mu.Unlock()
+				return nil
+			},
+		)
+		if streamFailure == nil || !strings.Contains(streamFailure.Message, "max response size") {
+			t.Fatalf("expected stream size limit error, got %+v", streamFailure)
+		}
+	})
+}
+
 func mustHostOK(result any) []byte {
 	raw, _ := okEnvelope(result)
 	return raw
+}
+
+func TestStreamBeforeFirstEvent(t *testing.T) {
+	oldClient, oldMax, oldIdle, oldRetry := httpClient, maxResponseBytes, streamIdleTimeout, transientRetryDelay
+	t.Cleanup(func() {
+		httpClient, maxResponseBytes, streamIdleTimeout, transientRetryDelay = oldClient, oldMax, oldIdle, oldRetry
+	})
+	maxResponseBytes, streamIdleTimeout, transientRetryDelay = 128, 20*time.Millisecond, 0
+	for _, tc := range []struct {
+		name, code string
+		attempts   int
+	}{
+		{"oversize", "response_too_large", 1}, {"idle", "stream_limit", 1}, {"unavailable", "upstream_error", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			src := strings.NewReader(strings.Repeat("x", 1<<20))
+			httpClient = &http.Client{Transport: quotaTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				switch tc.name {
+				case "idle":
+					pr, pw := io.Pipe()
+					go func() { <-r.Context().Done(); _ = pw.CloseWithError(r.Context().Err()) }()
+					return &http.Response{StatusCode: 200, Body: pr}, nil
+				case "unavailable":
+					return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+				default:
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(src)}, nil
+				}
+			})}
+			req := executorRequest{Model: "MiniMax-M4", Payload: []byte(`{"model":"MiniMax-M4"}`)}
+			headers := make(chan http.Header, 1)
+			_, failure := sendMessages(context.Background(), req, storage{Region: "cn", AccessToken: "tok"}, headers)
+			if calls != tc.attempts || failure == nil || failure.Code != tc.code || len(headers) != 0 {
+				t.Errorf("calls=%d failure=%+v headers=%d", calls, failure, len(headers))
+			}
+			if read := src.Size() - int64(src.Len()); tc.name == "oversize" && read != maxResponseBytes+1 {
+				t.Errorf("read %d bytes", read)
+			}
+		})
+	}
 }
