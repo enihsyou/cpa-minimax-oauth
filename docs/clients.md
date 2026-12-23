@@ -17,7 +17,7 @@ mcode -m custom_provider:cpa/MiniMax-M3.1-Flash
 
 **关于内置 Web Search**：MiniMax Code 接入 CPA 后，仅推理请求经过网关。内置的 `web_search` 会直接调用 MiniMax 的 Matrix MCP 接口（不走 CPA，也不回退到 Anthropic 服务端搜索），未登录时调用会返回 `MATRIX_TOOL_AUTH_REQUIRED`。如需使用内置 `web_search`，请在 MiniMax Code 中独立执行 `/login` 完成 OAuth 登录（与 CPA 各自持有独立会话，不要复制凭证文件）；如不希望在本机登录，可改接外部搜索 MCP，或通过 `MATRIX_BASE_URL` 与 `MATRIX_TOKEN` 指向自定义 Matrix 后端。内置 `web_fetch` 直接从本机发起 HTTP 请求，不受登录状态影响。
 
-通过 T3 Code 的 ACP 使用时，修改配置后重新启动 MCode 会话。`limit.context` 设置默认窗口，`contextWindowOptions` 提供可选窗口。示例为 M4 和 DeepSeek Flash 配置了 400K 和 1M，为 M3 系列配置了 512K 和 1M。选择 1M 可能消耗更多额度。M3 支持开关思考，其他三个模型通过 `thinking.effortOptions` 选择强度。示例沿用 MCode 对 M3 系列的单次输出设置（128,000 Token），下表列出插件支持的上限。
+通过 T3 Code 的 ACP 使用时，修改配置后重新启动 MCode 会话。`limit.context` 设置默认窗口，`contextWindowOptions` 提供可选窗口。示例为 M4 和 DeepSeek Flash 配置了 400K 和 1M，为 M3.1 Flash 配置了 512K 和 1M。选择 1M 可能消耗更多额度。三个模型均通过 `thinking.effortOptions` 选择思考强度。`limit.output` 沿用 MCode 的默认设置（128,000 Token），可在下表所列上限内调整。
 
 ## 接入 Claude Code
 

@@ -13,7 +13,7 @@ custom_provider:
       MiniMax-M4:
         contextWindowOptions: [400000, 1000000]
         contextWindowOptionHints: {"1000000": higher_usage}
-        limit: {context: 400000, output: 262144}
+        limit: {context: 400000, output: 128000}
         capabilities: {support_image: true}
         reasoning: true
         thinking_config: {mode: forced_on}
@@ -23,7 +23,7 @@ custom_provider:
       DeepSeek-Flash:
         contextWindowOptions: [400000, 1000000]
         contextWindowOptionHints: {"1000000": higher_usage}
-        limit: {context: 400000, output: 393216}
+        limit: {context: 400000, output: 128000}
         capabilities: {support_image: true}
         reasoning: true
         thinking_config: {mode: forced_on}
@@ -40,10 +40,3 @@ custom_provider:
         thinking:
           effortOptions: [default, low, medium, high, xhigh, max]
           defaultEffort: default
-      MiniMax-M3:
-        contextWindowOptions: [512000, 1000000]
-        contextWindowOptionHints: {"1000000": higher_usage}
-        limit: {context: 512000, output: 128000}
-        capabilities: {support_image: true}
-        reasoning: true
-        thinking_config: {mode: switchable, default_value: "true"}
