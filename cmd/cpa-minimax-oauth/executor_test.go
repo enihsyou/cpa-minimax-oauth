@@ -198,6 +198,7 @@ func TestStreamPanicRecoveryUnblocksHeaders(t *testing.T) {
 	t.Cleanup(func() {
 		httpClient, hostLog = oldClient, oldLog
 		stopStreams()
+		lifecycle.activate()
 	})
 
 	logged := make(chan string, 1)

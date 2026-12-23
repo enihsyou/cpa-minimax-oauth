@@ -34,9 +34,13 @@ func TestAutoCheckinConfig(t *testing.T) {
 }
 
 func TestCheckinLifecycle(t *testing.T) {
-	defer stopCheckinScheduler()
+	t.Cleanup(func() {
+		stopCheckinScheduler()
+		lifecycle.activate()
+	})
 	clock, _ := time.Parse("15:04", defaultCheckinTime)
 	for _, method := range []string{"plugin.quiesce", "plugin.shutdown"} {
+		lifecycle.activate()
 		setCheckinScheduler(true, clock)
 		done := schedulerDone
 		setCheckinScheduler(true, clock)

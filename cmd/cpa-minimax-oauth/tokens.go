@@ -14,6 +14,10 @@ const countTokensTimeout = 3 * time.Second
 
 // 直接调用上游 /v1/messages/count_tokens；任何异常或不可用都返回 0，不触发凭证冷却。
 func handleExecutorCountTokens(request []byte) (any, error) {
+	return handleExecutorCountTokensWithContext(context.Background(), request)
+}
+
+func handleExecutorCountTokensWithContext(parent context.Context, request []byte) (any, error) {
 	var req executorRequest
 	if err := json.Unmarshal(request, &req); err != nil {
 		return nil, err
@@ -26,7 +30,7 @@ func handleExecutorCountTokens(request []byte) (any, error) {
 	if !ok {
 		return countTokensResponse(0), nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), callbackKey{}, req.HostCallbackID), countTokensTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(parent, callbackKey{}, req.HostCallbackID), countTokensTimeout)
 	defer cancel()
 	httpReq, err := newMavisLLMRequest(ctx, countTokensURL(st.Region), st.AccessToken, "application/json", body, req.Headers)
 	if err != nil {

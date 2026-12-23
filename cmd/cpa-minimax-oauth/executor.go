@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 
-	"sync"
 	"time"
 )
 
@@ -28,51 +27,32 @@ func retryableRejection(err *envelopeError) bool {
 	return err.HTTPStatus == http.StatusBadGateway || err.HTTPStatus == http.StatusServiceUnavailable
 }
 
-// 异步 SSE 的生命周期超出插件 RPC。卸载前必须等最后一次 C 回调返回。
-var streams struct {
-	sync.Mutex
-	ctx    context.Context
-	cancel context.CancelFunc
-	active sync.WaitGroup
-}
-
 func startStreams() {
-	streams.Lock()
-	defer streams.Unlock()
-	if streams.ctx == nil || streams.ctx.Err() != nil {
-		streams.ctx, streams.cancel = context.WithCancel(context.Background())
-	}
+	lifecycle.activate()
 }
 
 func stopStreams() {
-	streams.Lock()
-	defer streams.Unlock()
-	if streams.cancel != nil {
-		streams.cancel()
-		streams.active.Wait()
-	}
+	quiescePlugin()
 }
 
 func execute(req executorRequest, stream bool) (any, *envelopeError) {
+	return executeWithContext(context.Background(), req, stream)
+}
+
+func executeWithContext(ctx context.Context, req executorRequest, stream bool) (any, *envelopeError) {
 	st, err := decodeStorage(req.StorageJSON)
 	if err != nil {
-		return nil, &envelopeError{Code: "invalid_credential", Message: redactText(err.Error(), st.AccessToken, st.RefreshToken)}
+		return nil, &envelopeError{Code: "invalid_credential", Message: redactText(err.Error())}
 	}
 	if !stream {
-		return sendMessages(context.Background(), req, st, nil)
+		return sendMessages(ctx, req, st, nil)
 	}
 	if req.StreamID == "" {
 		return nil, &envelopeError{Code: "request_scoped", HTTPStatus: 400, Message: "missing stream ID"}
 	}
-	streams.Lock()
-	if streams.ctx == nil || streams.ctx.Err() != nil {
-		streams.Unlock()
-		return nil, &envelopeError{Code: "connection_lifecycle", Message: "plugin stopping"}
-	}
 	// CPA 只在打开流时接收响应头，等首条可转发数据确定最终重试结果。
 	headers := make(chan http.Header, 1)
-	ctx := streams.ctx
-	streams.active.Go(func() {
+	spawned := lifecycle.spawn(func(workCtx context.Context) {
 		var failure *envelopeError
 		defer func() {
 			if r := recover(); r != nil {
@@ -82,9 +62,11 @@ func execute(req executorRequest, stream bool) (any, *envelopeError) {
 			close(headers)
 			_, _ = hostCall(methodHostStreamClose, streamCloseRequest{StreamID: req.StreamID, ErrorDetail: failure})
 		}()
-		_, failure = sendMessages(ctx, req, st, headers)
+		_, failure = sendMessages(workCtx, req, st, headers)
 	})
-	streams.Unlock()
+	if !spawned {
+		return nil, &envelopeError{Code: "plugin_quiescing", HTTPStatus: 503, Message: "plugin is stopping"}
+	}
 	return map[string]http.Header{"headers": <-headers}, nil
 }
 

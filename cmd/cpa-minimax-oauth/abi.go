@@ -52,11 +52,13 @@ static void mm_host_free(cliproxy_host_api* api, void* ptr, size_t len) {
 import "C"
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -66,9 +68,18 @@ const abiVersion = 1
 // 排队期间用 schema 11 的 host.context.done 检查取消。
 const schemaVersion = 11
 
+// maxABIBufferLen 限制 size_t 转 C.int 前的上界，避免 >= 2^31 截断为负数触发 C.GoBytes panic。
+const maxABIBufferLen = 1<<31 - 1
+
 var (
-	hostAPI *C.cliproxy_host_api
-	hostMu  sync.RWMutex
+	hostAPI      *C.cliproxy_host_api
+	hostMu       sync.RWMutex
+	hostInFlight sync.WaitGroup
+
+	hostLogTimeout  = 5 * time.Second
+	hostEmitTimeout = 5 * time.Second
+
+	rawHostCall = cgoHostCall
 )
 
 type envelope struct {
@@ -127,6 +138,10 @@ func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t,
 	}()
 	var requestBytes []byte
 	if request != nil && requestLen > 0 {
+		if requestLen > maxABIBufferLen {
+			writeResponse(response, errorEnvelopeWithStatus("invalid_request", "request exceeds maximum size", 413))
+			return 0
+		}
 		requestBytes = C.GoBytes(unsafe.Pointer(request), C.int(requestLen))
 	}
 	raw, errHandle := handleMethod(methodName, requestBytes)
@@ -155,8 +170,7 @@ func cliproxyPluginShutdown() {
 		hostAPI = nil
 		hostMu.Unlock()
 	}()
-	stopStreams()
-	stopCheckinScheduler()
+	quiescePlugin()
 }
 
 func writeResponse(response *C.cliproxy_buffer, raw []byte) {
@@ -171,17 +185,12 @@ func writeResponse(response *C.cliproxy_buffer, raw []byte) {
 	response.len = C.size_t(len(raw))
 }
 
-// hostCall 通过 C ABI 回调宿主（host.stream.emit 等）。
-func hostCall(method string, req any) (json.RawMessage, error) {
+func cgoHostCall(method string, raw []byte) ([]byte, error) {
 	hostMu.RLock()
 	api := hostAPI
 	hostMu.RUnlock()
 	if api == nil {
 		return nil, fmt.Errorf("host api unavailable")
-	}
-	raw, errMarshal := json.Marshal(req)
-	if errMarshal != nil {
-		return nil, errMarshal
 	}
 	cMethod := C.CString(method)
 	defer C.free(unsafe.Pointer(cMethod))
@@ -201,9 +210,90 @@ func hostCall(method string, req any) (json.RawMessage, error) {
 	if buf.ptr == nil {
 		return nil, nil
 	}
+	if buf.len > maxABIBufferLen {
+		C.mm_host_free(api, buf.ptr, buf.len)
+		return nil, fmt.Errorf("host call %s returned oversized buffer", method)
+	}
 	out := C.GoBytes(buf.ptr, C.int(buf.len))
 	C.mm_host_free(api, buf.ptr, buf.len)
+	return out, nil
+}
 
+// hostCallBounded 执行单次宿主回调并计入 hostInFlight。
+// 即使本地 ctx 提前超时，hostInFlight 也会等到宿主体内的回调与 abandon 清理全部退出后才释放，
+// 防止 quiesce/shutdown 在活跃 FFI 调用返回前放行 dlclose。
+func hostCallBounded(ctx context.Context, method string, payload []byte, grace time.Duration, abandon func(raw []byte)) ([]byte, bool, error) {
+	type callResult struct {
+		raw []byte
+		err error
+	}
+	done := make(chan callResult, 1)
+	hostInFlight.Add(1)
+	var (
+		mu      sync.Mutex
+		exited  bool
+		drained bool
+		letGo   bool
+	)
+	maybeRelease := func() {
+		if exited && drained && !letGo {
+			letGo = true
+			hostInFlight.Done()
+		}
+	}
+	settle := func() {
+		mu.Lock()
+		drained = true
+		maybeRelease()
+		mu.Unlock()
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				done <- callResult{err: fmt.Errorf("host callback %s panicked", method)}
+			}
+			mu.Lock()
+			exited = true
+			maybeRelease()
+			mu.Unlock()
+		}()
+		out, err := rawHostCall(method, payload)
+		done <- callResult{raw: out, err: err}
+	}()
+	select {
+	case res := <-done:
+		settle()
+		return res.raw, false, res.err
+	case <-ctx.Done():
+		if grace > 0 {
+			timer := time.NewTimer(grace)
+			defer timer.Stop()
+			select {
+			case res := <-done:
+				settle()
+				return res.raw, true, res.err
+			case <-timer.C:
+			}
+		}
+		if abandon != nil {
+			go func() {
+				res := <-done
+				if res.err == nil && len(res.raw) > 0 {
+					abandon(res.raw)
+				}
+				settle()
+			}()
+		} else {
+			settle()
+		}
+		return nil, false, fmt.Errorf("host call %s timed out: %w", method, ctx.Err())
+	}
+}
+
+func decodeHostResult(method string, out []byte) (json.RawMessage, error) {
+	if len(out) == 0 {
+		return nil, nil
+	}
 	var env envelope
 	if errUnmarshal := json.Unmarshal(out, &env); errUnmarshal != nil {
 		return nil, fmt.Errorf("decode host response: %w", errUnmarshal)
@@ -217,10 +307,30 @@ func hostCall(method string, req any) (json.RawMessage, error) {
 	return env.Result, nil
 }
 
+// hostCallContext 通过 C ABI 回调宿主，支持超时控制与 hostInFlight 排空追踪。
+func hostCallContext(ctx context.Context, method string, req any) (json.RawMessage, error) {
+	raw, errMarshal := json.Marshal(req)
+	if errMarshal != nil {
+		return nil, errMarshal
+	}
+	out, _, err := hostCallBounded(ctx, method, raw, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeHostResult(method, out)
+}
+
+// hostCall 通过 C ABI 回调宿主（不设本地超时，但仍纳入 hostInFlight 排空）。
+func hostCall(method string, req any) (json.RawMessage, error) {
+	return hostCallContext(context.Background(), method, req)
+}
+
 // hostLog 把插件内部的失败写进宿主日志。回调带上 callbackID 才能挂上 request_id。
-// 日志本身失败不能影响主流程，所以忽略返回值。
+// 超时只结束调用方的等待。卸载仍须等宿主回调返回，才能安全释放 ABI。
 var hostLog = func(callbackID, level, message string, fields map[string]any) {
-	_, _ = hostCall(methodHostLog, hostLogRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), hostLogTimeout)
+	defer cancel()
+	_, _ = hostCallContext(ctx, methodHostLog, hostLogRequest{
 		HostCallbackID: callbackID,
 		Level:          level,
 		Message:        redactText(message),

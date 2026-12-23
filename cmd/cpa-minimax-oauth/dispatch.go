@@ -4,9 +4,95 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"sync"
 
 	"github.com/enihsyou/cpa-minimax-oauth/assets"
 )
+
+type pluginLifecycle struct {
+	drainMu    sync.Mutex
+	mu         sync.Mutex
+	quiescing  bool
+	workCtx    context.Context
+	workCancel context.CancelFunc
+	work       sync.WaitGroup
+}
+
+var lifecycle pluginLifecycle
+
+func (l *pluginLifecycle) initLocked() {
+	if l.workCtx == nil || l.workCtx.Err() != nil {
+		l.workCtx, l.workCancel = context.WithCancel(context.Background())
+	}
+}
+
+func (l *pluginLifecycle) activate() {
+	l.mu.Lock()
+	l.quiescing = false
+	l.initLocked()
+	l.mu.Unlock()
+}
+
+func (l *pluginLifecycle) admit(reset bool) (context.Context, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if reset {
+		l.quiescing = false
+		l.initLocked()
+		l.work.Add(1)
+		return l.workCtx, true
+	}
+	if l.quiescing {
+		return nil, false
+	}
+	l.initLocked()
+	l.work.Add(1)
+	return l.workCtx, true
+}
+
+func (l *pluginLifecycle) activeContext() (context.Context, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.quiescing {
+		return nil, false
+	}
+	l.initLocked()
+	return l.workCtx, true
+}
+
+func (l *pluginLifecycle) spawn(fn func(context.Context)) bool {
+	l.mu.Lock()
+	if l.quiescing || l.workCtx == nil || l.workCtx.Err() != nil {
+		l.mu.Unlock()
+		return false
+	}
+	ctx := l.workCtx
+	l.work.Add(1)
+	l.mu.Unlock()
+	go func() {
+		defer l.work.Done()
+		fn(ctx)
+	}()
+	return true
+}
+
+// quiescePlugin 拒绝新调用、取消所有在途工作，并等待所有 RPC、流式协程、定时任务
+// 与宿主 FFI 回调全部退出后再返回，避免宿主在 dlclose 时仍有活跃回调。
+func quiescePlugin() {
+	lifecycle.drainMu.Lock()
+	defer lifecycle.drainMu.Unlock()
+
+	lifecycle.mu.Lock()
+	lifecycle.quiescing = true
+	if lifecycle.workCancel != nil {
+		lifecycle.workCancel()
+	}
+	lifecycle.mu.Unlock()
+
+	lifecycle.work.Wait()
+	stopCheckinScheduler()
+	hostInFlight.Wait()
+}
 
 var pluginLogo = "data:image/png;base64," + base64.StdEncoding.EncodeToString(assets.LogoPNG)
 
@@ -19,7 +105,16 @@ const (
 )
 
 func handleMethod(method string, request []byte) ([]byte, error) {
-	ctx := context.Background()
+	if method == "plugin.quiesce" || method == "plugin.shutdown" {
+		quiescePlugin()
+		return okEnvelope(struct{}{})
+	}
+	ctx, admitted := lifecycle.admit(method == methodPluginRegister)
+	if !admitted {
+		return errorEnvelopeWithStatus("plugin_quiescing", "plugin is stopping", 503), nil
+	}
+	defer lifecycle.work.Done()
+
 	switch method {
 	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch, methodQuotaReset:
 		var call struct {
@@ -36,15 +131,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if err := configurePlugin(request); err != nil {
 			return nil, err
 		}
-		if method == methodPluginRegister {
-			startStreams()
-		}
 		return okEnvelope(pluginRegistration())
-
-	case "plugin.quiesce", "plugin.shutdown":
-		stopStreams()
-		stopCheckinScheduler()
-		return okEnvelope(struct{}{})
 
 	case methodModelForAuth:
 		var req authModelRequest
@@ -107,7 +194,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		if err := json.Unmarshal(request, &req); err != nil {
 			return nil, err
 		}
-		result, failure := execute(req, method == methodExecutorExecuteStream)
+		result, failure := executeWithContext(ctx, req, method == methodExecutorExecuteStream)
 		if failure != nil {
 			sanitized := *failure
 			sanitized.Message = redactText(sanitized.Message)
@@ -115,7 +202,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		}
 		return okEnvelope(result)
 	case methodExecutorCountTokens:
-		result, errCount := handleExecutorCountTokens(request)
+		result, errCount := handleExecutorCountTokensWithContext(ctx, request)
 		if errCount != nil {
 			return nil, errCount
 		}

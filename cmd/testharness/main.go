@@ -226,10 +226,14 @@ func main() {
 	}
 	fmt.Printf("host buffer check ok: allocated=%d freed=%d\n", allocs, frees)
 
-	// 7) 优雅退场。
+	// 7) 优雅退场，且 quiesce 后应拒绝新的业务调用。
 	rc, env = call("plugin.quiesce", nil)
 	if rc != 0 || !env.OK {
 		fail("plugin.quiesce failed: rc=%d err=%+v", rc, env.Error)
+	}
+	_, quiescedEnv := call("model.static", nil)
+	if quiescedEnv.OK || quiescedEnv.Error == nil || quiescedEnv.Error.Code != "plugin_quiescing" {
+		fail("expected plugin_quiescing after quiesce, got: %+v", quiescedEnv)
 	}
 	C.plug_shutdown(&plugin)
 	fmt.Println("ABI harness passed")

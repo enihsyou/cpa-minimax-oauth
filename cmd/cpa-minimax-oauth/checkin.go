@@ -310,7 +310,11 @@ func setCheckinScheduler(enabled bool, clock time.Time) {
 	if !enabled {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent, ok := lifecycle.activeContext()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
 	schedulerCancel = cancel
 	schedulerDone = make(chan struct{})
 	go func() {
