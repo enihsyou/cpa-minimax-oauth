@@ -2,11 +2,12 @@
 
 本文件记录 `cpa-minimax-oauth` 自 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/releases/tag/v0.6.1)（`b50bf092`）分叉独立维护以来的主要变更。
 
-## [0.8.0-rc.1] - 2026-12-22
+## [0.8.0] - 2026-12-23
 
 ### 升级提示
 
-要跟随 CPA 的冷却策略，请移除旧认证文件中的 `disable_cooling` 字段。
+- 要跟随 CPA 的冷却策略，请移除旧认证文件中的 `disable_cooling` 字段。
+- 移除 `cooldown-on-weekly-limit` 配置项：周额度用尽后继续转发请求，由 MiniMax 按模型规则与后台设置决定是否使用积分；原先开启此项的用户请从插件配置中删除并核对后台积分扣费设置。
 
 ### 与 MiniMax Code 0.9.1 对齐
 
@@ -14,13 +15,15 @@
 - 更新请求头和客户端标识，签到和账号查询按实际运行平台上报系统类型。
 - 签到使用账号接口返回的 `realUserID`，保留原始大小写，签名涵盖完整路径和查询参数。
 
-### 其他变更
+### 行为变更与改进
 
-- 推理和 Token 计数透传已有的 Mavis 会话、轮次、代理和时区信息，不自行生成会话或轮次 ID。
-- 开启 `requests.passthrough-headers` 后，CPA 可透传成功响应中的 `X-Session-Id`、`X-Mavis-Session-Id` 等业务头。
-- 移除 `cooldown-on-weekly-limit`。周额度用尽后继续转发请求，由 MiniMax 按模型规则使用免费积分。是否使用付费积分由后台设置决定。
+- 推理和 Token 计数透传已有的 Mavis 会话、轮次、代理和时区信息，不自行生成会话或轮次 ID；开启 `requests.passthrough-headers` 后，CPA 可透传成功响应中的 `X-Session-Id`、`X-Mavis-Session-Id` 等业务头。
 - 认证文件中的模型类型从 `chat` 改为 `minimax`，模型 ID 和调用方式不变。
 - 自动签到默认时间从北京时间 `10:00` 提前至 `00:00`，已设置的 `checkin-time` 不受影响。
+- 积分最近到期时间统一按北京时间展示，不再受服务器本地时区影响，并保留真实额度剩余比例。
+- 设备码登录按上游响应退避轮询，并在授权成功后短时复用结果，减少重复轮询或临时波动导致的失败。
+- 收紧流式推理的建连、静默、总时长与响应大小限制，仅在临时故障时重试；增强热卸载排空、异常兜底和日志/错误中的凭证脱敏。
+- 精简动态库发布包体积，并补充 MiniMax Code 接入 CPA 时内置 Web Search 的登录说明。
 
 ## [0.7.1] - 2026-12-21
 
@@ -67,6 +70,6 @@
 - 新增六平台（`darwin`/`linux`/`windows` × `amd64`/`arm64`）自动构建与打包发布工作流、插件契约验证、仓库隐私审计脚本及隔离 CPA 集成测试。
 - 精简 README 快速上手流程，拆分安装、客户端接入、额度规则、迁移冲突与开发发布文档。
 
-[0.8.0-rc.1]: https://github.com/enihsyou/cpa-minimax-oauth/compare/v0.7.1...v0.8.0-rc.1
+[0.8.0]: https://github.com/enihsyou/cpa-minimax-oauth/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/enihsyou/cpa-minimax-oauth/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/enihsyou/cpa-minimax-oauth/compare/b50bf092e70b96b58fd6d96db951a7be36f07225...v0.7.0
