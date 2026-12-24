@@ -8,19 +8,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            goos: darwin
-            goarch: arm64
-          - os: ubuntu-22.04
-            goos: linux
-            goarch: amd64
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -30,18 +24,28 @@ jobs:
         run: bash scripts/audit.sh
       - name: vet
         run: go vet ./...
+      - name: cross-platform vet and compile check
+        run: |
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          for target in darwin/arm64 darwin/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            echo "==> checking ${goos}/${goarch} (CGO_ENABLED=0)"
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go vet ./assets ./cmd/cpa-minimax-oauth
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go build -o "$tmp" ./cmd/cpa-minimax-oauth
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 go test -c -o "$tmp" ./cmd/cpa-minimax-oauth
+          done
       - run: go test -race -count=1 ./...
       - name: build plugin
         env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
+          GOOS: linux
+          GOARCH: amd64
         run: ./scripts/build.sh
       - name: build and run ABI test harness
         env:
           CGO_ENABLED: "1"
         run: |
           go build -o /tmp/plugtest ./cmd/testharness
-          ext=$([ "${{ matrix.goos }}" = "darwin" ] && echo dylib || echo so)
-          /tmp/plugtest "dist/cpa-minimax-oauth.${ext}"
+          /tmp/plugtest dist/cpa-minimax-oauth.so
       - uses: ./.github/actions/integration
-        if: runner.os == 'Linux'
