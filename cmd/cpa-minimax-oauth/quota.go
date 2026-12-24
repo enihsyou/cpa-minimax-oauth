@@ -19,7 +19,6 @@ var showCreditDetails atomic.Bool
 type quotaDescribeResponse struct {
 	SupportedProviders []string `json:"supported_providers,omitempty"`
 	DisplayName        string   `json:"display_name,omitempty"`
-	SupportsReset      bool     `json:"supports_reset,omitempty"`
 }
 
 type quotaFetchRequest struct {
@@ -58,71 +57,17 @@ type quotaSubscription struct {
 }
 
 type quotaFetchResponse struct {
-	resetCardCount int
-	Subscription   *quotaSubscription `json:"subscription,omitempty"`
-	Summary        []quotaMetric      `json:"summary,omitempty"`
-	Groups         []quotaGroup       `json:"groups,omitempty"`
-}
-
-type quotaResetResponse struct {
-	Success bool   `json:"success"`
-	Message string `json:"message,omitempty"`
+	resetCards   []resetCard
+	Subscription *quotaSubscription `json:"subscription,omitempty"`
+	Summary      []quotaMetric      `json:"summary,omitempty"`
+	Groups       []quotaGroup       `json:"groups,omitempty"`
 }
 
 func handleQuotaDescribe() (any, error) {
 	return quotaDescribeResponse{
 		SupportedProviders: []string{providerKey},
 		DisplayName:        "MiniMax 额度",
-		SupportsReset:      true,
 	}, nil
-}
-
-func handleQuotaReset(ctx context.Context, request []byte) (any, error) {
-	var req quotaFetchRequest
-	if err := json.Unmarshal(request, &req); err != nil {
-		return nil, err
-	}
-	st, err := decodeStorage(req.StorageJSON)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	var group string
-	memberCtx, memberCancel := context.WithTimeout(ctx, 5*time.Second)
-	m, memberErr := fetchMembership(memberCtx, st)
-	memberCancel()
-	if memberErr == nil {
-		if !m.Subscribed {
-			return quotaResetResponse{Success: false, Message: "当前账号未开通套餐，无法使用重置卡"}, nil
-		}
-		group = m.Group
-	}
-	cards, err := fetchResetCards(ctx, st, group, time.Now())
-	if err != nil {
-		return quotaResetResponse{Success: false, Message: "查询重置卡失败，未消耗卡片"}, nil
-	}
-	if len(cards) == 0 {
-		return quotaResetResponse{Success: false, Message: "当前没有可用的重置卡"}, nil
-	}
-	outcome, err := useResetCard(ctx, st, group, cards[0])
-	if err != nil {
-		return quotaResetResponse{Success: false, Message: "重置卡核销请求失败，请先刷新额度确认状态"}, nil
-	}
-	switch outcome {
-	case "SUCCESS", "OK":
-		return quotaResetResponse{Success: true, Message: "已使用 1 张重置卡，套餐额度已重置"}, nil
-	case "REPLAYED":
-		return quotaResetResponse{Success: false, Message: "该重置卡已使用过，未重复重置"}, nil
-	case "EXPIRED", "NOT_FOUND":
-		return quotaResetResponse{Success: false, Message: "重置卡已过期或不可用，未执行重置"}, nil
-	case "LOCK_BUSY":
-		return quotaResetResponse{Success: false, Message: "该账号正在执行其他重置，请稍后再试"}, nil
-	case "RETRYABLE_FAIL":
-		return quotaResetResponse{Success: false, Message: "上游暂时无法完成重置，未消耗卡片"}, nil
-	default:
-		return quotaResetResponse{Success: false, Message: "上游未返回明确结果，请先刷新额度确认"}, nil
-	}
 }
 
 func handleQuotaFetch(ctx context.Context, request []byte) (any, error) {
@@ -147,7 +92,6 @@ type creditTotals struct {
 	Remaining  float64 `json:"remaining"`
 	Consumed   float64 `json:"consumed"`
 	Granted    float64 `json:"granted"`
-	Batches    int     `json:"batches"`
 	Expiring   float64 `json:"expiring_7d"`
 	NextExpire string  `json:"next_expire,omitempty"`
 }
@@ -173,7 +117,7 @@ func fetchCredits(ctx context.Context, st storage) (*creditTotals, error) {
 		return nil, errors.New("积分明细不完整")
 	}
 	now := time.Now()
-	totals := &creditTotals{Batches: *page.Total}
+	totals := &creditTotals{}
 	var next time.Time
 	for _, item := range page.Details {
 		left, e1 := item.Remaining.Float64()
@@ -224,7 +168,7 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	if !detailed {
 		// 明细查询失败时没有积分条，保留会员接口给出的余额。
 		out.Summary = slices.DeleteFunc(out.Summary, func(m quotaMetric) bool {
-			return m.Key == "credits_free" || m.Key == "credits_paid" || m.Key == "tp_remains"
+			return m.Key == "credits_free" || m.Key == "credits_paid"
 		})
 	}
 	if creditErr != nil {
@@ -241,11 +185,10 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	}
 	out.Summary = nil
 	if detailed {
+		// 余额已由积分条展示，摘要只列明细。
 		out.Summary = []quotaMetric{
-			{Key: "credits", Label: "积分余额", Value: q.Remaining, Unit: "credits", Format: "number"},
 			{Key: "credits_consumed", Label: "已消耗", Value: q.Consumed, Unit: "credits", Format: "number"},
 			{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
-			{Key: "credit_batches", Label: "积分批次", Value: float64(q.Batches), Format: "number"},
 		}
 	}
 	if q.Expiring > 0 {
@@ -258,7 +201,7 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		Description:       strconv.FormatFloat(q.Remaining, 'f', -1, 64) + " 积分",
 	}
 	if q.NextExpire != "" {
-		bucket.Description += "，最近到期 " + q.NextExpire
+		bucket.Description += "，最早到期 " + q.NextExpire
 	}
 	out.Groups = append(out.Groups, quotaGroup{DisplayName: "积分", Buckets: []quotaBucket{bucket}})
 	appendResetCardQuota(&out)
@@ -272,12 +215,14 @@ func clampQuotaFraction(remaining, total float64) float64 {
 	return min(max(remaining/total, 0), 1)
 }
 
-// 重置卡只展示可用张数，不生成额度条。
+// 重置卡只展示可用张数和最早到期时间，不生成额度条。
+// 指标值只能是数字，到期时间只能写进标签文字。
 func appendResetCardQuota(out *quotaFetchResponse) {
-	if out.resetCardCount == 0 {
+	if len(out.resetCards) == 0 {
 		return
 	}
+	exp := time.UnixMilli(out.resetCards[0].ExpireTime).In(beijing).Format("2006-01-02 15:04")
 	out.Summary = append(out.Summary, quotaMetric{
-		Key: "reset_cards", Label: "可用重置卡", Value: float64(out.resetCardCount), Unit: "张", Format: "number",
+		Key: "reset_cards", Label: "可用重置卡（最早到期 " + exp + "）", Value: float64(len(out.resetCards)), Unit: "张", Format: "number",
 	})
 }

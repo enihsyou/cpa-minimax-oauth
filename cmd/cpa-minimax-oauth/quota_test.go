@@ -122,17 +122,24 @@ func TestAccountQuota(t *testing.T) {
 				t.Fatal("invented subscription")
 			}
 			if tc.name == "both" {
-				if len(got.Summary) != 8 || got.Summary[4].Key != "credits_expiring_7d" ||
-					got.Summary[5].Key != "credits_free" || got.Summary[5].Value != 0 || got.Summary[6].Value != 40.25 {
+				if len(got.Summary) != 5 || got.Summary[0].Key != "credits_consumed" || got.Summary[1].Key != "credits_granted" ||
+					got.Summary[2].Key != "credits_expiring_7d" || got.Summary[3].Key != "credits_free" || got.Summary[3].Value != 0 || got.Summary[4].Value != 40.25 {
 					t.Fatalf("missing credit metrics: %s", raw)
 				}
-				last := got.Summary[len(got.Summary)-1]
-				if last.Key != "tp_remains" || last.Label != "tp_remains" || last.Value != 500 || last.Unit != "" {
-					t.Fatalf("expected raw tp_remains after credits: %s", raw)
+				// 余额只在积分条里，批次和 tp_remains 不再展示。
+				for _, m := range got.Summary {
+					if m.Key == "credits" || m.Key == "credit_batches" || m.Key == "tp_remains" {
+						t.Fatalf("unexpected metric %s: %s", m.Key, raw)
+					}
 				}
 			}
 			if tc.wantCredits {
-				if len(got.Summary) == 0 || got.Summary[0].Value != 40.25 || len(got.Groups) == 0 || got.Groups[len(got.Groups)-1].Buckets[0].RemainingFraction != .805 {
+				if len(got.Summary) == 0 || len(got.Groups) == 0 {
+					t.Fatalf("credits: %s", raw)
+				}
+				// 余额由积分条展示，摘要不再重复列出。
+				bar := got.Groups[len(got.Groups)-1].Buckets[0]
+				if bar.RemainingFraction != .805 || !strings.Contains(bar.Description, "40.25 积分") {
 					t.Fatalf("credits: %s", raw)
 				}
 			} else if len(got.Summary) > 0 {
@@ -177,29 +184,23 @@ func TestExhaustedIntervalKeepsWeeklyQuota(t *testing.T) {
 	}
 }
 
-func TestResetCardsDisplayAndManualReset(t *testing.T) {
+func TestResetCardsDisplay(t *testing.T) {
 	old := httpClient
 	t.Cleanup(func() { httpClient = old })
 
+	// 不提供核销入口，describe 不得声明 supports_reset。
 	descRaw, err := handleMethod(methodQuotaDescribe, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var descEnv struct {
-		OK     bool                  `json:"ok"`
-		Result quotaDescribeResponse `json:"result"`
-	}
-	if err := json.Unmarshal(descRaw, &descEnv); err != nil || !descEnv.OK || !descEnv.Result.SupportsReset {
-		t.Fatalf("expected supports_reset=true: %s %v", descRaw, err)
+	if strings.Contains(string(descRaw), "supports_reset") {
+		t.Fatalf("unexpected supports_reset: %s", descRaw)
 	}
 
 	soon := time.Now().Add(24 * time.Hour).UnixMilli()
 	later := time.Now().Add(72 * time.Hour).UnixMilli()
 	expired := time.Now().Add(-time.Hour).UnixMilli()
 
-	var useCalls int
-	var gotUseBody map[string]string
-	useOutcome := "SUCCESS"
 	listBody := fmt.Sprintf(`{
 		"cards":[
 			{"card_id":"c-expired","source_type":"ACTIVITY","out_biz_no":"biz-expired","expire_time":%d},
@@ -228,11 +229,6 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 				t.Errorf("wrong reset_card/list request: %s group=%s", req.URL.RawQuery, req.Header.Get("X-Group-Id"))
 			}
 			body = listBody
-		case "/backend/account/reset_card/use":
-			useCalls++
-			raw, _ := io.ReadAll(req.Body)
-			_ = json.Unmarshal(raw, &gotUseBody)
-			body = fmt.Sprintf(`{"outcome":%q,"base_resp":{"status_code":0}}`, useOutcome)
 		default:
 			return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 		}
@@ -244,60 +240,23 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantLabel := "可用重置卡（最早到期 " + time.UnixMilli(soon).In(beijing).Format("2006-01-02 15:04") + "）"
 	foundSummary := false
 	for _, m := range got.Summary {
-		if m.Key == "reset_cards" && m.Value == 2 {
+		if m.Key == "reset_cards" && m.Value == 2 && m.Label == wantLabel {
 			foundSummary = true
 		}
 	}
 	if !foundSummary {
-		t.Fatalf("missing reset card count: summary=%+v", got.Summary)
+		t.Fatalf("missing reset card count and expiry: summary=%+v", got.Summary)
 	}
-	// 只展示张数，不生成额度条。
+	// 只展示张数和到期时间，不生成额度条。
 	for _, g := range got.Groups {
 		if g.DisplayName == "重置卡" {
 			t.Fatalf("unexpected reset card quota bar: %+v", got.Groups)
 		}
 	}
 
-	// 成功核销最早到期的一张卡，且只调一次。
-	reqBytes, _ := json.Marshal(quotaFetchRequest{StorageJSON: encodeStorage(st)})
-	raw, err := handleMethod(methodQuotaReset, reqBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var env struct {
-		OK     bool               `json:"ok"`
-		Result quotaResetResponse `json:"result"`
-	}
-	if err := json.Unmarshal(raw, &env); err != nil || !env.OK || !env.Result.Success {
-		t.Fatalf("quota.reset failed: %s %v", raw, err)
-	}
-	if useCalls != 1 || gotUseBody["source_type"] != "CHECKIN" || gotUseBody["out_biz_no"] != "biz-soon" {
-		t.Fatalf("wrong reset use call: calls=%d body=%+v", useCalls, gotUseBody)
-	}
-
-	// 非 SUCCESS outcome 不重试且返回 Success=false。
-	for _, outcome := range []string{"REPLAYED", "EXPIRED", "LOCK_BUSY", "RETRYABLE_FAIL", "UNKNOWN"} {
-		useCalls = 0
-		useOutcome = outcome
-		res, err := handleQuotaReset(context.Background(), reqBytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		gotRes := res.(quotaResetResponse)
-		if gotRes.Success || gotRes.Message == "" || useCalls != 1 {
-			t.Fatalf("outcome %s: res=%+v calls=%d", outcome, gotRes, useCalls)
-		}
-	}
-
-	// 无可用卡时不调用 /use。
-	useCalls = 0
-	listBody = `{"cards":[],"total":0,"base_resp":{"status_code":0}}`
-	res, err := handleQuotaReset(context.Background(), reqBytes)
-	if err != nil || res.(quotaResetResponse).Success || useCalls != 0 {
-		t.Fatalf("empty cards: %+v %v calls=%d", res, err, useCalls)
-	}
 }
 
 func TestClampQuotaFraction(t *testing.T) {
@@ -345,7 +304,7 @@ func TestCreditExpiryIsNotReset(t *testing.T) {
 	if b.ResetTime != "" {
 		t.Fatalf("expected no ResetTime, got %q", b.ResetTime)
 	}
-	if !strings.Contains(b.Description, "最近到期 2030-01-02 00:30") {
+	if !strings.Contains(b.Description, "最早到期 2030-01-02 00:30") {
 		t.Fatalf("expected UTC+8 NextExpire in description, got %q", b.Description)
 	}
 }

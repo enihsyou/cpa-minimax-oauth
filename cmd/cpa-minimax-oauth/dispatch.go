@@ -116,7 +116,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	defer lifecycle.work.Done()
 
 	switch method {
-	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch, methodQuotaReset:
+	case methodAuthLoginStart, methodAuthLoginPoll, methodAuthRefresh, methodModelForAuth, methodQuotaFetch:
 		var call struct {
 			ID string `json:"host_callback_id"`
 		}
@@ -222,13 +222,6 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			return nil, errFetch
 		}
 		return okEnvelope(result)
-	case methodQuotaReset:
-		result, errReset := handleQuotaReset(ctx, request)
-		if errReset != nil {
-			return nil, errReset
-		}
-		return okEnvelope(result)
-
 	default:
 		return errorEnvelope("unknown_method", "unknown method: "+method), nil
 	}
@@ -244,7 +237,7 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-oauth",
 			Logo:             pluginLogo,
 			ConfigFields: []configField{
-				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "刷新额度时展示免费、付费、消耗、累计、批次等明细及 tp_remains。"},
+				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "刷新额度时展示免费、付费、消耗和累计积分明细。"},
 				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},
 				{Name: "auto-checkin", Type: "boolean", Default: true, Description: "每天自动签到，结果写入 CPA 日志并展示在额度视图。"},
 				{Name: "checkin-time", Type: "string", Default: defaultCheckinTime, Description: "每日签到时间，按北京时间填写，格式为 HH:MM，例如 08:30。"},

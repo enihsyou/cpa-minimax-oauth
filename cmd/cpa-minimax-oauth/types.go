@@ -27,7 +27,6 @@ const (
 	methodQuotaIdentifier = "quota.identifier"
 	methodQuotaDescribe   = "quota.describe"
 	methodQuotaFetch      = "quota.fetch"
-	methodQuotaReset      = "quota.reset"
 
 	methodHostStreamEmit  = "host.stream.emit"
 	methodHostStreamClose = "host.stream.close"

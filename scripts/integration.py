@@ -226,10 +226,6 @@ class MiniMax(BaseHTTPRequestHandler):
                     },
                 }
             )
-        if path.endswith("/backend/account/reset_card/use"):
-            with self.lock:
-                self.server.reset_uses.append(json.loads(data))
-            return self.reply({"base_resp": {"status_code": 0}, "data": {"outcome": "SUCCESS"}})
         self.reply({})
 
     do_POST = do_GET
@@ -415,12 +411,6 @@ def exercise(port, admin, key, log, proxy):
     messages_before = sum(p.endswith("/messages") for p in MiniMax.calls)
     assert json.loads(message("hello"))["content"][0]["text"] == "ok"
     assert sum(p.endswith("/messages") for p in MiniMax.calls) == messages_before + 1
-    reset_resp = management(
-        "plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index,
-        method="DELETE",
-    )
-    assert reset_resp["status"] == "ok", reset_resp
-    assert proxy.reset_uses == [{"source_type": "ACTIVITY", "out_biz_no": "soon_biz"}], proxy.reset_uses
     proxy.weekly_exhausted = False
     assert json.loads(message("hello"))["content"][0]["text"] == "ok"
 
@@ -523,6 +513,5 @@ if __name__ == "__main__":
             server.flaky_calls = 0
             server.queued_seen = False
             server.weekly_exhausted = False
-            server.reset_uses = []
             server.count_payloads = []
             main(Path(sys.argv[1]).resolve(), Path(tmp), server)

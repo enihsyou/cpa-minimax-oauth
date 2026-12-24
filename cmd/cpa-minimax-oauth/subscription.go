@@ -83,8 +83,7 @@ func matrixQuota(ctx context.Context, st storage, realUserID, path, body string,
 }
 
 type membership struct {
-	Expires int64       `json:"token_plan_expires_at"`
-	Tokens  json.Number `json:"tp_remains"`
+	Expires int64 `json:"token_plan_expires_at"`
 	Credits struct {
 		Total json.Number `json:"total_remaining_amount"`
 		Free  json.Number `json:"free_remaining_amount"`
@@ -238,35 +237,6 @@ func fetchResetCards(ctx context.Context, st storage, group string, now time.Tim
 	return usable, nil
 }
 
-// 单次调用核销指定重置卡（不做额外重试）；(source_type, out_biz_no) 为上游幂等键。
-func useResetCard(ctx context.Context, st storage, group string, card resetCard) (string, error) {
-	if card.SourceType == "" || card.OutBizNo == "" {
-		return "", errors.New("missing reset card identity")
-	}
-	body, err := json.Marshal(map[string]string{
-		"source_type": card.SourceType,
-		"out_biz_no":  card.OutBizNo,
-	})
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, openPlatformOrigin(st.Region)+"/backend/account/reset_card/use", strings.NewReader(string(body)))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if group != "" {
-		req.Header.Set("X-Group-Id", group)
-	}
-	var out struct {
-		Outcome string `json:"outcome"`
-	}
-	if err := readQuotaJSON(req, st, &out); err != nil {
-		return "", err
-	}
-	return strings.ToUpper(strings.TrimSpace(out.Outcome)), nil
-}
-
 func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	var out quotaFetchResponse
 	m, err := fetchMembership(ctx, st)
@@ -280,9 +250,8 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		{"credits", "积分余额", "credits", m.Credits.Total},
 		{"credits_free", "免费积分", "credits", m.Credits.Free},
 		{"credits_paid", "付费积分", "credits", m.Credits.Paid},
-		{"tp_remains", "tp_remains", "", m.Tokens},
 	} {
-		if value, err := metric.amount.Float64(); err == nil && value >= 0 && (metric.key != "tp_remains" || m.Subscribed) {
+		if value, err := metric.amount.Float64(); err == nil && value >= 0 {
 			out.Summary = append(out.Summary, quotaMetric{Key: metric.key, Label: metric.label, Unit: metric.unit, Value: value, Format: "number"})
 		}
 	}
@@ -302,7 +271,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openPlatformOrigin(st.Region)+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=mcode", nil)
 	if err != nil {
 		<-cardsDone
-		out.resetCardCount = len(cards)
+		out.resetCards = cards
 		return out, err
 	}
 	req.Header.Set("X-Group-Id", m.Group)
@@ -311,7 +280,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	}
 	errRemains := readQuotaJSON(req, st, &remains)
 	<-cardsDone
-	out.resetCardCount = len(cards)
+	out.resetCards = cards
 	if errRemains != nil {
 		return out, errRemains
 	}
