@@ -302,7 +302,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openPlatformOrigin(st.Region)+"/v1/api/openplatform/coding_plan/remains?business=Agent&device_platform=mcode", nil)
 	if err != nil {
 		<-cardsDone
-		out.resetCards = cards
+		out.resetCardCount = len(cards)
 		return out, err
 	}
 	req.Header.Set("X-Group-Id", m.Group)
@@ -311,7 +311,7 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	}
 	errRemains := readQuotaJSON(req, st, &remains)
 	<-cardsDone
-	out.resetCards = cards
+	out.resetCardCount = len(cards)
 	if errRemains != nil {
 		return out, errRemains
 	}

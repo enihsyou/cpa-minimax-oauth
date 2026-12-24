@@ -244,19 +244,20 @@ func TestResetCardsDisplayAndManualReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foundSummary, foundGroup := false, false
+	foundSummary := false
 	for _, m := range got.Summary {
 		if m.Key == "reset_cards" && m.Value == 2 {
 			foundSummary = true
 		}
 	}
-	for _, g := range got.Groups {
-		if g.DisplayName == "重置卡" && len(g.Buckets) == 1 && strings.Contains(g.Buckets[0].Description, "可用 2 张") {
-			foundGroup = true
-		}
+	if !foundSummary {
+		t.Fatalf("missing reset card count: summary=%+v", got.Summary)
 	}
-	if !foundSummary || !foundGroup {
-		t.Fatalf("missing reset card quota display: summary=%+v groups=%+v", got.Summary, got.Groups)
+	// 只展示张数，不生成额度条。
+	for _, g := range got.Groups {
+		if g.DisplayName == "重置卡" {
+			t.Fatalf("unexpected reset card quota bar: %+v", got.Groups)
+		}
 	}
 
 	// 成功核销最早到期的一张卡，且只调一次。

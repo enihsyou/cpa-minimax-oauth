@@ -358,7 +358,7 @@ def exercise(port, admin, key, log, proxy):
     assert quota["subscription"]["plan"] == "M Plan Pro"
     assert groups["积分"]["buckets"][0]["remainingFraction"] == 0.6
     assert "12 积分" in groups["积分"]["buckets"][0]["description"]
-    assert "可用 2 张" in groups["重置卡"]["buckets"][0]["description"]
+    assert "重置卡" not in groups, groups
     assert any(m["key"] == "reset_cards" and m["value"] == 2 for m in quota["summary"])
 
     assert json.loads(message("hello", suffix="/count_tokens", extra={"system": "be brief"}))["input_tokens"] == 199

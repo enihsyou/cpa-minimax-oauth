@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -59,10 +58,10 @@ type quotaSubscription struct {
 }
 
 type quotaFetchResponse struct {
-	resetCards   []resetCard
-	Subscription *quotaSubscription `json:"subscription,omitempty"`
-	Summary      []quotaMetric      `json:"summary,omitempty"`
-	Groups       []quotaGroup       `json:"groups,omitempty"`
+	resetCardCount int
+	Subscription   *quotaSubscription `json:"subscription,omitempty"`
+	Summary        []quotaMetric      `json:"summary,omitempty"`
+	Groups         []quotaGroup       `json:"groups,omitempty"`
 }
 
 type quotaResetResponse struct {
@@ -273,21 +272,12 @@ func clampQuotaFraction(remaining, total float64) float64 {
 	return min(max(remaining/total, 0), 1)
 }
 
+// 重置卡只展示可用张数，不生成额度条。
 func appendResetCardQuota(out *quotaFetchResponse) {
-	if len(out.resetCards) == 0 {
+	if out.resetCardCount == 0 {
 		return
 	}
-	exp := time.UnixMilli(out.resetCards[0].ExpireTime)
 	out.Summary = append(out.Summary, quotaMetric{
-		Key: "reset_cards", Label: "可用重置卡", Value: float64(len(out.resetCards)), Unit: "张", Format: "number",
-	})
-	out.Groups = append(out.Groups, quotaGroup{
-		DisplayName: "重置卡",
-		Buckets: []quotaBucket{{
-			Window:            "可用",
-			RemainingFraction: 1,
-			ResetTime:         exp.UTC().Format(time.RFC3339),
-			Description:       fmt.Sprintf("可用 %d 张，最早到期 %s", len(out.resetCards), exp.In(beijing).Format("2006-01-02 15:04")),
-		}},
+		Key: "reset_cards", Label: "可用重置卡", Value: float64(out.resetCardCount), Unit: "张", Format: "number",
 	})
 }
