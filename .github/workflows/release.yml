@@ -14,9 +14,15 @@ concurrency:
 
 jobs:
   prepare:
+    if: github.event.deleted != true
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      run_checks: ${{ steps.checks.outputs.run_checks }}
     steps:
       - id: version
         name: Resolve version
@@ -32,15 +38,26 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
         with:
-          go-version: stable
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
-      - uses: ./.github/actions/integration
+          sparse-checkout: scripts/verify_checks.py
+          persist-credentials: false
+      - id: checks
+        name: Reuse or wait for CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_checks.py
+
+  checks:
+    needs: prepare
+    if: needs.prepare.outputs.run_checks == 'true'
+    uses: ./.github/workflows/ci.yml
 
   build:
-    needs: prepare
+    needs: [prepare, checks]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.checks.result == 'success' || needs.checks.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
