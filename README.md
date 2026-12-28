@@ -72,7 +72,7 @@ MIT 许可证覆盖本项目的软件代码。使用 MiniMax 服务时，请遵�
 
 国内站与国际站的登录入口、模型发现、套餐和积分字段、按凭证限制并发，参考了 Nolan Teh 的 [omc-free-tier v0.16.0](https://github.com/leoTang1019/omc-free-tier/tree/v0.16.0/go)（MIT）。
 
-部分代码与接口约定（如上游 Token 计数请求格式、重置卡核销及客户端协议细节）参考了官方 [MiniMax-AI/minimax-code](https://github.com/MiniMax-AI/minimax-code)（MCode）。
+部分代码与接口约定（如上游 Token 计数请求格式、重置卡查询及客户端协议细节）参考了官方 [MiniMax-AI/minimax-code](https://github.com/MiniMax-AI/minimax-code)（MCode）。
 
 插件图标取自 [MiniMax 开放平台](https://platform.minimax.cn/favicon.ico)，品牌标识归 MiniMax 所有。
 
