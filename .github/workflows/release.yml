@@ -119,6 +119,10 @@ jobs:
 
   verify:
     needs: [prepare, build]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.build.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -140,8 +144,12 @@ jobs:
           overwrite: true
 
   publish:
-    if: github.event_name == 'push'
     needs: [prepare, verify]
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      needs.prepare.result == 'success' &&
+      needs.verify.result == 'success'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
