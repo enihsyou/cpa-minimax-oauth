@@ -76,21 +76,43 @@ func TestAccountQuota(t *testing.T) {
 			st := storage{Region: "global", UID: "storage-user", AccessToken: "test-access"}
 			if tc.name == "both" {
 				compact, err := fetchQuota(context.Background(), st)
-				if err != nil || len(compact.Summary) != 1 || compact.Summary[0].Key != "credits_expiring_7d" || len(compact.Groups) != 2 {
+				if err != nil || len(compact.Summary) != 1 || compact.Summary[0].Key != "credits_paid" || compact.Summary[0].Value != 40.25 || len(compact.Groups) != 1 {
 					t.Fatalf("compact quota: %+v %v", compact, err)
 				}
 				tc.credits = partial
 				fallback, err := fetchQuota(context.Background(), st)
-				if err != nil || len(fallback.Summary) != 1 || fallback.Summary[0].Key != "credits" {
+				if err != nil || len(fallback.Summary) != 1 || fallback.Summary[0].Key != "credits_paid" {
 					t.Fatalf("missing balance without credit bar: %+v %v", fallback, err)
 				}
+				tc.member = `{"op_credit_summary":{"total_remaining_amount":0,"free_remaining_amount":0,"purchased_remaining_amount":0}}`
+				empty, err := fetchQuota(context.Background(), st)
+				if err != nil || len(empty.Summary) != 0 || len(empty.Groups) != 0 {
+					t.Fatalf("zero balances: %+v %v", empty, err)
+				}
+				tc.member = mplan
 				tc.credits = complete
+				showCreditDetails.Store(true)
+				details, err := fetchQuota(context.Background(), st)
+				showCreditDetails.Store(false)
+				if err != nil || len(details.Groups) != 1 || len(details.Summary) != 3 ||
+					details.Summary[0].Key != "credits_consumed" || details.Summary[1].Key != "credits_granted" || details.Summary[2].Key != "credits_paid" {
+					t.Fatalf("details without bar: %+v %v", details, err)
+				}
 			}
-			cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("show-credit-details: true\nauto-checkin: false")})
+			if tc.name == "membership failure" {
+				balance, err := fetchQuota(context.Background(), st)
+				if err != nil || len(balance.Groups) != 0 || len(balance.Summary) != 1 || balance.Summary[0].Key != "credits" || balance.Summary[0].Value != 40.25 {
+					t.Fatalf("missing total when categories unavailable: %+v %v", balance, err)
+				}
+			}
+			cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("show-credit-bar: true\nshow-credit-details: true\nauto-checkin: false")})
 			if err := configurePlugin(cfg); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { showCreditDetails.Store(false) })
+			t.Cleanup(func() {
+				showCreditDetails.Store(false)
+				showCreditBar.Store(false)
+			})
 			got, err := fetchQuota(context.Background(), st)
 			raw, _ := json.Marshal(got)
 			for _, v := range []string{"test-access", "personal-", "private"} {
@@ -279,6 +301,8 @@ func TestClampQuotaFraction(t *testing.T) {
 }
 
 func TestCreditExpiryIsNotReset(t *testing.T) {
+	showCreditBar.Store(true)
+	t.Cleanup(func() { showCreditBar.Store(false) })
 	old := httpClient
 	t.Cleanup(func() { httpClient = old })
 

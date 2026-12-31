@@ -171,6 +171,11 @@ class MiniMax(BaseHTTPRequestHandler):
                         "token_plan_tier": "Pro",
                         "token_plan_combo_id": "pro",
                         "token_plan_expires_at": 2145000000000,
+                        "op_credit_summary": {
+                            "total_remaining_amount": 12,
+                            "free_remaining_amount": 9,
+                            "purchased_remaining_amount": 3,
+                        },
                     },
                 }
             )
@@ -352,8 +357,9 @@ def exercise(port, admin, key, log, proxy):
     quota = management("plugins/cpa-minimax-oauth/quota?auth_index=" + auth_index)
     groups = {g["displayName"]: g for g in quota["groups"]}
     assert quota["subscription"]["plan"] == "M Plan Pro"
-    assert groups["积分"]["buckets"][0]["remainingFraction"] == 0.6
-    assert "12 积分" in groups["积分"]["buckets"][0]["description"]
+    assert "积分" not in groups
+    balances = {m["key"]: m["value"] for m in quota["summary"] if m["key"].startswith("credits")}
+    assert balances == {"credits_free": 9, "credits_paid": 3}, balances
     assert "重置卡" not in groups, groups
     assert any(m["key"] == "reset_cards" and m["value"] == 2 for m in quota["summary"])
 

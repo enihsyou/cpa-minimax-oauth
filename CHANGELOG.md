@@ -2,6 +2,10 @@
 
 本文件记录 `cpa-minimax-oauth` 自 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/releases/tag/v0.6.1)（`b50bf092`）分叉独立维护以来的主要变更。
 
+## 未发布
+
+- 额度摘要默认只列出有余额的免费和付费积分。要恢复积分条、最早到期时间和 7 天内过期提醒，请设置 `show-credit-bar: true`。
+
 ## [0.8.1] - 2026-12-28
 
 ### 行为变更与调整

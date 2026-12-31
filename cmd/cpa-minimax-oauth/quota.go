@@ -14,6 +14,7 @@ import (
 
 // ---------------------------------------------------------------- quota
 
+var showCreditBar atomic.Bool
 var showCreditDetails atomic.Bool
 
 type quotaDescribeResponse struct {
@@ -164,37 +165,53 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	}()
 	out, planErr := fetchPlan(ctx, st)
 	<-done
-	detailed := showCreditDetails.Load()
-	if !detailed {
-		// 明细查询失败时没有积分条，保留会员接口给出的余额。
+	bar, detailed := showCreditBar.Load(), showCreditDetails.Load()
+	if !bar {
+		out.Summary = creditBalances(out.Summary, q)
+	} else if !detailed {
 		out.Summary = slices.DeleteFunc(out.Summary, func(m quotaMetric) bool {
 			return m.Key == "credits_free" || m.Key == "credits_paid"
 		})
 	}
-	if creditErr != nil {
-		appendResetCardQuota(&out)
-		if len(out.Groups) == 0 && len(out.Summary) == 0 && out.Subscription == nil {
-			return out, errors.Join(planErr, creditErr)
-		}
-		return out, nil
+	if creditErr == nil && (bar || detailed) {
+		appendCreditQuota(&out, q, bar, detailed)
 	}
+	appendResetCardQuota(&out)
+	if planErr != nil && creditErr != nil && len(out.Groups) == 0 && len(out.Summary) == 0 && out.Subscription == nil {
+		return out, errors.Join(planErr, creditErr)
+	}
+	return out, nil
+}
+
+func creditBalances(metrics []quotaMetric, q *creditTotals) []quotaMetric {
+	// 会员接口缺少分类时，批次明细只能提供总余额。
+	if len(metrics) == 0 && q != nil && q.Remaining > 0 {
+		return []quotaMetric{{Key: "credits", Label: "积分余额", Value: q.Remaining, Unit: "credits", Format: "number"}}
+	}
+	return slices.DeleteFunc(metrics, func(m quotaMetric) bool {
+		return m.Value <= 0 || (m.Key == "credits" && len(metrics) > 1)
+	})
+}
+
+func appendCreditQuota(out *quotaFetchResponse, q *creditTotals, bar, detailed bool) {
 	extras := out.Summary
-	// 明细完整时按未过期批次计算余额，避免重复展示会员接口的总额。
-	if len(extras) > 0 && extras[0].Key == "credits" {
+	if bar && len(extras) > 0 && extras[0].Key == "credits" {
 		extras = extras[1:]
 	}
 	out.Summary = nil
 	if detailed {
-		// 余额已由积分条展示，摘要只列明细。
 		out.Summary = []quotaMetric{
 			{Key: "credits_consumed", Label: "已消耗", Value: q.Consumed, Unit: "credits", Format: "number"},
 			{Key: "credits_granted", Label: "累计获得", Value: q.Granted, Unit: "credits", Format: "number"},
 		}
 	}
-	if q.Expiring > 0 {
+	if bar && q.Expiring > 0 {
 		out.Summary = append(out.Summary, quotaMetric{Key: "credits_expiring_7d", Label: "7 天内过期", Value: q.Expiring, Unit: "credits", Format: "number"})
 	}
 	out.Summary = append(out.Summary, extras...)
+	if !bar {
+		return
+	}
 	bucket := quotaBucket{
 		Window:            "余额",
 		RemainingFraction: clampQuotaFraction(q.Remaining, q.Granted),
@@ -204,8 +221,6 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		bucket.Description += "，最早到期 " + q.NextExpire
 	}
 	out.Groups = append(out.Groups, quotaGroup{DisplayName: "积分", Buckets: []quotaBucket{bucket}})
-	appendResetCardQuota(&out)
-	return out, nil
 }
 
 func clampQuotaFraction(remaining, total float64) float64 {

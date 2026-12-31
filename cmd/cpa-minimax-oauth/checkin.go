@@ -271,6 +271,7 @@ func configurePlugin(request []byte) error {
 		}
 	}
 	cfg := struct {
+		ShowCreditBar     bool   `yaml:"show-credit-bar"`
 		ShowCreditDetails bool   `yaml:"show-credit-details"`
 		MaxConcurrency    int    `yaml:"max-concurrency"`
 		AutoCheckin       bool   `yaml:"auto-checkin"`
@@ -286,6 +287,7 @@ func configurePlugin(request []byte) error {
 	if cfg.MaxConcurrency < 0 {
 		return fmt.Errorf("max-concurrency must be non-negative")
 	}
+	showCreditBar.Store(cfg.ShowCreditBar)
 	showCreditDetails.Store(cfg.ShowCreditDetails)
 	inference.setLimit(cfg.MaxConcurrency)
 	setCheckinScheduler(cfg.AutoCheckin, clock)
