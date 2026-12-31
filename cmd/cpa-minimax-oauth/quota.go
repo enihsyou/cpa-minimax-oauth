@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -156,22 +157,30 @@ func fetchCredits(ctx context.Context, st storage) (*creditTotals, error) {
 func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if !showCredits.Load() {
-		out, err := fetchPlan(ctx, st, false)
-		appendResetCardQuota(&out)
-		return out, err
+	includeCredits := showCredits.Load()
+	var credits *creditTotals
+	var pending sync.WaitGroup
+	if includeCredits {
+		pending.Go(func() {
+			credits, _ = fetchCredits(ctx, st)
+		})
 	}
 
-	var q *creditTotals
-	var creditErr error
-	// A slow subscription service must not exhaust the credit request's deadline.
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		q, creditErr = fetchCredits(ctx, st)
-	}()
-	out, planErr := fetchPlan(ctx, st, true)
-	<-done
+	out, err := fetchPlan(ctx, st, includeCredits)
+	if err != nil {
+		cancel()
+		pending.Wait()
+		return quotaFetchResponse{}, err
+	}
+	if includeCredits {
+		pending.Wait()
+		addCreditMetrics(&out, credits)
+	}
+	appendResetCardQuota(&out)
+	return out, nil
+}
+
+func addCreditMetrics(out *quotaFetchResponse, q *creditTotals) {
 	bar, detailed := showCreditBar.Load(), showCreditDetails.Load()
 	if !bar {
 		out.Summary = creditBalances(out.Summary, q)
@@ -180,14 +189,9 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 			return m.Key == "credits_free" || m.Key == "credits_paid"
 		})
 	}
-	if creditErr == nil && (bar || detailed) {
-		appendCreditQuota(&out, q, bar, detailed)
+	if q != nil && (bar || detailed) {
+		appendCreditQuota(out, q, bar, detailed)
 	}
-	appendResetCardQuota(&out)
-	if planErr != nil && creditErr != nil && len(out.Groups) == 0 && len(out.Summary) == 0 && out.Subscription == nil {
-		return out, errors.Join(planErr, creditErr)
-	}
-	return out, nil
 }
 
 func creditBalances(metrics []quotaMetric, q *creditTotals) []quotaMetric {

@@ -26,14 +26,20 @@ func TestAccountQuota(t *testing.T) {
 	const mplan = `{"data":{"has_token_plan":true,"subscription_type":"mplan","token_plan_tier":"Build","op_group_id":"other","token_plan_expires_at":1893456000000,"tp_remains":500,"op_credit_summary":{"total_remaining_amount":"40.25","free_remaining_amount":"0","purchased_remaining_amount":40.25}}}`
 	const token = `{"has_token_plan":true,"subscription_type":"token_plan","token_plan_tier":"Max"}`
 	const failed = `{"statusInfo":{"code":1},"message":"private"}`
+	const windows = `{"model_remains":[{"model_name":"video","current_interval_remaining_percent":1},{"model_name":"general","current_interval_remaining_percent":99,"current_weekly_remaining_percent":81,"remains_time":3600000,"weekly_remains_time":86400000}]}`
+	const unsubscribed = `{"has_token_plan":false}`
 	for _, tc := range []struct {
-		name, member, credits, wantPlan string
-		wantCredits                     bool
+		name, member, credits, remains, wantPlan string
+		wantCredits, wantErr                     bool
 	}{
-		{"both", mplan, complete, "M Plan Build", true},
-		{"truncated credits", token, partial, "Token Plan Max", false},
-		{"membership failure", failed, complete, "", true},
-		{"both failed", failed, failed, "", false},
+		{"both", mplan, complete, windows, "M Plan Build", true, false},
+		{"optional queries failed", token, partial, windows, "Token Plan Max", false, false},
+		{"unsubscribed", unsubscribed, complete, "", "", true, false},
+		{"unsubscribed without credits", unsubscribed, failed, "", "", false, false},
+		{"membership failure", failed, complete, "", "", false, true},
+		{"both failed", failed, failed, "", "", false, true},
+		{"remains failure", mplan, complete, failed, "", false, true},
+		{"missing shared quota", mplan, failed, `{"model_remains":[]}`, "", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpClient = &http.Client{Transport: quotaTransport(func(req *http.Request) (*http.Response, error) {
@@ -62,20 +68,26 @@ func TestAccountQuota(t *testing.T) {
 					if req.Header.Get("X-Group-Id") != "personal-group" || req.URL.Host != "platform.minimax.io" || req.URL.Query().Get("business") != "Agent" {
 						t.Error("wrong quota scope")
 					}
-					body = `{"model_remains":[{"model_name":"video","current_interval_remaining_percent":1},{"model_name":"general","current_interval_remaining_percent":99,"current_weekly_remaining_percent":81,"remains_time":3600000,"weekly_remains_time":86400000}]}`
+					body = tc.remains
 				case "/minimax-cloud/api/v1/credit/details":
 					if req.URL.Query().Get("page_size") != "100" {
 						t.Error("wrong page size")
 					}
 					body = tc.credits
 				case "/backend/account/reset_card/list":
-					body = `{"cards":[],"total":0,"base_resp":{"status_code":0}}`
+					body = failed
 				default:
 					return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			st := storage{Region: "global", UID: "storage-user", AccessToken: "test-access"}
+			showCredits.Store(false)
+			_, err := fetchQuota(t.Context(), st)
+			showCredits.Store(true)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("credits disabled: unexpected error: %v", err)
+			}
 			if tc.name == "both" {
 				compact, err := fetchQuota(context.Background(), st)
 				if err != nil || len(compact.Summary) != 1 || compact.Summary[0].Key != "credits_paid" || compact.Summary[0].Value != 40.25 || len(compact.Groups) != 1 {
@@ -101,7 +113,7 @@ func TestAccountQuota(t *testing.T) {
 					t.Fatalf("details without bar: %+v %v", details, err)
 				}
 			}
-			if tc.name == "membership failure" {
+			if tc.name == "unsubscribed" {
 				balance, err := fetchQuota(context.Background(), st)
 				if err != nil || len(balance.Groups) != 0 || len(balance.Summary) != 1 || balance.Summary[0].Key != "credits" || balance.Summary[0].Value != 40.25 {
 					t.Fatalf("missing total when categories unavailable: %+v %v", balance, err)
@@ -122,8 +134,11 @@ func TestAccountQuota(t *testing.T) {
 					t.Fatal("quota leaked sensitive data")
 				}
 			}
-			if (err != nil) != (tc.wantPlan == "" && !tc.wantCredits) {
+			if (err != nil) != tc.wantErr {
 				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantErr {
+				return
 			}
 			if tc.wantPlan != "" {
 				if got.Subscription == nil || got.Subscription.Plan != tc.wantPlan || len(got.Groups) == 0 {
@@ -303,10 +318,6 @@ func TestClampQuotaFraction(t *testing.T) {
 }
 
 func TestCreditExpiryIsNotReset(t *testing.T) {
-	showCredits.Store(true)
-	t.Cleanup(func() { showCredits.Store(false) })
-	showCreditBar.Store(true)
-	t.Cleanup(func() { showCreditBar.Store(false) })
 	old := httpClient
 	t.Cleanup(func() { httpClient = old })
 
@@ -321,9 +332,14 @@ func TestCreditExpiryIsNotReset(t *testing.T) {
 			return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 		}
 	})}
-	got, err := fetchQuota(context.Background(), storage{Region: "cn", AccessToken: "tok"})
-	if err != nil || len(got.Groups) != 1 || len(got.Groups[0].Buckets) != 1 {
-		t.Fatalf("unexpected quota: %+v %v", got, err)
+	q, err := fetchCredits(t.Context(), storage{Region: "cn", AccessToken: "tok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got quotaFetchResponse
+	appendCreditQuota(&got, q, true, false)
+	if len(got.Groups) != 1 || len(got.Groups[0].Buckets) != 1 {
+		t.Fatalf("unexpected quota: %+v", got)
 	}
 	b := got.Groups[0].Buckets[0]
 	if math.Abs(b.RemainingFraction-0.999) > 1e-12 {
