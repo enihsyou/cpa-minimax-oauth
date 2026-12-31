@@ -12,7 +12,7 @@ import (
 
 const (
 	maxCheckinAttempts = 4
-	defaultCheckinTime = "00:00"
+	defaultCheckinTime = "01:00"
 	methodHostAuthList = "host.auth.list"
 	methodHostAuthGet  = "host.auth.get"
 )
