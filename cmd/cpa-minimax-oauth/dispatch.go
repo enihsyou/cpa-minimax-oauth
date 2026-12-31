@@ -237,6 +237,7 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/enihsyou/cpa-minimax-oauth",
 			Logo:             pluginLogo,
 			ConfigFields: []configField{
+				{Name: "show-credits", Type: "boolean", Default: false, Description: "在额度卡片显示积分余额和签到奖励。关闭时也隐藏积分条和明细。"},
 				{Name: "show-credit-bar", Type: "boolean", Default: false, Description: "显示积分条、最早到期时间和 7 天内过期的积分。关闭时只列有余额的免费和付费积分。"},
 				{Name: "show-credit-details", Type: "boolean", Default: false, Description: "显示已消耗和累计获得的积分。开启积分条时也列出免费和付费余额。"},
 				{Name: "max-concurrency", Type: "integer", Default: defaultMaxConcurrency, Description: "每份凭证允许的并发推理请求数，0 表示不限。"},

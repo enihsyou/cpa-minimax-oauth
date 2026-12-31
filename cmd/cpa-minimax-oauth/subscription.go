@@ -237,12 +237,8 @@ func fetchResetCards(ctx context.Context, st storage, group string, now time.Tim
 	return usable, nil
 }
 
-func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
-	var out quotaFetchResponse
-	m, err := fetchMembership(ctx, st)
-	if err != nil {
-		return out, err
-	}
+func (m membership) creditMetrics() []quotaMetric {
+	var metrics []quotaMetric
 	for _, metric := range []struct {
 		key, label, unit string
 		amount           json.Number
@@ -252,8 +248,20 @@ func fetchPlan(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		{"credits_paid", "付费积分", "credits", m.Credits.Paid},
 	} {
 		if value, err := metric.amount.Float64(); err == nil && value >= 0 {
-			out.Summary = append(out.Summary, quotaMetric{Key: metric.key, Label: metric.label, Unit: metric.unit, Value: value, Format: "number"})
+			metrics = append(metrics, quotaMetric{Key: metric.key, Label: metric.label, Unit: metric.unit, Value: value, Format: "number"})
 		}
+	}
+	return metrics
+}
+
+func fetchPlan(ctx context.Context, st storage, includeCredits bool) (quotaFetchResponse, error) {
+	var out quotaFetchResponse
+	m, err := fetchMembership(ctx, st)
+	if err != nil {
+		return out, err
+	}
+	if includeCredits {
+		out.Summary = m.creditMetrics()
 	}
 	if !m.Subscribed {
 		return out, nil

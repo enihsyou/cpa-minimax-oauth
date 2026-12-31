@@ -14,6 +14,7 @@ import (
 
 // ---------------------------------------------------------------- quota
 
+var showCredits atomic.Bool
 var showCreditBar atomic.Bool
 var showCreditDetails atomic.Bool
 
@@ -155,6 +156,12 @@ func fetchCredits(ctx context.Context, st storage) (*creditTotals, error) {
 func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	if !showCredits.Load() {
+		out, err := fetchPlan(ctx, st, false)
+		appendResetCardQuota(&out)
+		return out, err
+	}
+
 	var q *creditTotals
 	var creditErr error
 	// A slow subscription service must not exhaust the credit request's deadline.
@@ -163,7 +170,7 @@ func fetchQuota(ctx context.Context, st storage) (quotaFetchResponse, error) {
 		defer close(done)
 		q, creditErr = fetchCredits(ctx, st)
 	}()
-	out, planErr := fetchPlan(ctx, st)
+	out, planErr := fetchPlan(ctx, st, true)
 	<-done
 	bar, detailed := showCreditBar.Load(), showCreditDetails.Load()
 	if !bar {

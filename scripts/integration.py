@@ -338,6 +338,12 @@ def exercise(port, admin, key, log, proxy):
     models = management("credentials/models?name=test.json")["models"]
     assert models and all(m["type"] == "minimax" for m in models), models
     if fallback:
+        quota = management("plugins/cpa-minimax-oauth/quota?auth_index=" + files[0]["auth_index"])
+        assert quota["subscription"]["plan"] == "M Plan Pro"
+        assert all(g["displayName"] != "积分" for g in quota["groups"])
+        assert all(m.get("unit") != "credits" for m in quota["summary"])
+        assert any(m["key"] == "reset_cards" for m in quota["summary"])
+        assert not any(path.endswith("/credit/details") for path in MiniMax.calls)
         assert "MiniMax-M3" in ids and EXCLUSIVE not in ids, ids
         assert "minimax catalog fallback region=cn status=503 reason=http_status" in log.read_text()
         assert json.loads(message("refresh"))["id"] == "msg_test"
@@ -449,6 +455,9 @@ def main(binary, work, proxy):
         port = sock.getsockname()[1]
     admin, key = secrets.token_hex(20), secrets.token_hex(20)
     config = work / "config.yaml"
+    credit_config = """      show-credit-bar: true
+      show-credit-details: true
+""" if proxy.fallback else "      show-credits: true\n"
     config.write_text(f"""config-version: 8
 server:
   host: "127.0.0.1"
@@ -471,7 +480,7 @@ plugins:
       enabled: true
       auto-checkin: true
       max-concurrency: 1
-""")
+{credit_config}""")
     (work / "auth/test.json").write_text(
         json.dumps(
             {

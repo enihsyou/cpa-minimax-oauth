@@ -17,6 +17,8 @@ type quotaTransport func(*http.Request) (*http.Response, error)
 func (f quotaTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestAccountQuota(t *testing.T) {
+	showCredits.Store(true)
+	t.Cleanup(func() { showCredits.Store(false) })
 	old := httpClient
 	t.Cleanup(func() { httpClient = old })
 	complete := fmt.Sprintf(`{"total_count":2,"details":[{"remaining_amount":"0","granted_amount":"20","consumed_amount":"20","expire_at_ms":1},{"remaining_amount":"40.25","granted_amount":"50","consumed_amount":"9.75","expire_at_ms":%d}]}`, time.Now().Add(time.Hour).UnixMilli())
@@ -105,7 +107,7 @@ func TestAccountQuota(t *testing.T) {
 					t.Fatalf("missing total when categories unavailable: %+v %v", balance, err)
 				}
 			}
-			cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("show-credit-bar: true\nshow-credit-details: true\nauto-checkin: false")})
+			cfg, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("show-credits: true\nshow-credit-bar: true\nshow-credit-details: true\nauto-checkin: false")})
 			if err := configurePlugin(cfg); err != nil {
 				t.Fatal(err)
 			}
@@ -301,6 +303,8 @@ func TestClampQuotaFraction(t *testing.T) {
 }
 
 func TestCreditExpiryIsNotReset(t *testing.T) {
+	showCredits.Store(true)
+	t.Cleanup(func() { showCredits.Store(false) })
 	showCreditBar.Store(true)
 	t.Cleanup(func() { showCreditBar.Store(false) })
 	old := httpClient

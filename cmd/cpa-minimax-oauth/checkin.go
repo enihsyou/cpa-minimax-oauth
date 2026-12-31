@@ -223,9 +223,9 @@ func checkinQuotaMetric(authIndex string, now time.Time) *quotaMetric {
 	}
 	metric := &quotaMetric{Key: "checkin_attempts", Unit: "次", Format: "number"}
 	switch {
-	case hasRec && rec.status == "claimed":
+	case hasRec && rec.status == "claimed" && showCredits.Load():
 		return &quotaMetric{Key: "checkin_points", Label: "今日签到积分", Value: float64(rec.points), Unit: "credits", Format: "number"}
-	case hasRec && rec.status == "already":
+	case hasRec && (rec.status == "already" || rec.status == "claimed"):
 		return &quotaMetric{Key: "checkin_count", Label: "今日已签到", Value: 1, Unit: "次", Format: "number"}
 	case hasRec && rec.status == "failed":
 		metric.Value = float64(curAttempts)
@@ -271,6 +271,7 @@ func configurePlugin(request []byte) error {
 		}
 	}
 	cfg := struct {
+		ShowCredits       bool   `yaml:"show-credits"`
 		ShowCreditBar     bool   `yaml:"show-credit-bar"`
 		ShowCreditDetails bool   `yaml:"show-credit-details"`
 		MaxConcurrency    int    `yaml:"max-concurrency"`
@@ -287,6 +288,7 @@ func configurePlugin(request []byte) error {
 	if cfg.MaxConcurrency < 0 {
 		return fmt.Errorf("max-concurrency must be non-negative")
 	}
+	showCredits.Store(cfg.ShowCredits)
 	showCreditBar.Store(cfg.ShowCreditBar)
 	showCreditDetails.Store(cfg.ShowCreditDetails)
 	inference.setLimit(cfg.MaxConcurrency)

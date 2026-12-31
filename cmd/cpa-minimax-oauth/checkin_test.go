@@ -192,6 +192,9 @@ func TestCheckinQuotaMetric(t *testing.T) {
 	assertMetric("idx-1", afterClock, "checkin_attempts", "等待补签", 0)
 
 	setAccountCheckinResult(today, "idx-1", "claimed", 25)
+	assertMetric("idx-1", afterClock, "checkin_count", "今日已签到", 1)
+	showCredits.Store(true)
+	t.Cleanup(func() { showCredits.Store(false) })
 	assertMetric("idx-1", afterClock, "checkin_points", "今日签到积分", 25)
 
 	setAccountCheckinResult(today, "idx-2", "already", 0)
