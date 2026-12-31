@@ -8,6 +8,10 @@ bash scripts/build.sh --package
 
 打包需要 Python 3，产物和校验和位于 `dist/`。模型映射见 [models.go](../cmd/cpa-minimax-oauth/models.go)，套餐查询见 [subscription.go](../cmd/cpa-minimax-oauth/subscription.go)，签到调度见 [checkin.go](../cmd/cpa-minimax-oauth/checkin.go)。[testharness](../cmd/testharness/) 离线检查动态库 C ABI 版本校验、注册、异常路径宿主缓冲区释放和优雅退场，不读取本机凭证。网络请求通过 CPA 的 HTTP 回调执行，联调需要真实 CPA 宿主。
 
+## 更新 README 凭证卡片
+
+在装有 `cwebp` 的 macOS 上，从仓库根目录运行 `python3 scripts/oauth_card.py`，即可更新 [README 预览图](oauth-card.webp)。脚本用 Python 标准库将示例数据和插件图标写入临时 SVG，由系统自带的 `sips` 渲染为 PNG，再用 `cwebp` 输出 2 倍无损 WebP。配图参考 Oh My CPA v0.5.7 的浅色主题，生成时无需浏览器或真实账号。
+
 ## 隔离集成测试
 
 准备好 [CLIProxyAPI v8.1.32](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.32) 的可执行文件后，在 macOS 或 Linux 上运行以下命令。

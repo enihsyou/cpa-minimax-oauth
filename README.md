@@ -1,5 +1,7 @@
 # MiniMax OAuth for CLIProxyAPI
 
+<img src="docs/oauth-card.webp" width="576" alt="Oh My CPA 中的 MiniMax 凭证卡片">
+
 让 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）通过独立的 MiniMax Code OAuth 会话调用 M4、DeepSeek Flash 等模型。客户端只需连接 CPA，由网关统一管理凭证、续期和用量统计。
 
 从 [ThomasJLasky/cpa-minimax-code v0.6.1](https://github.com/ThomasJLasky/cpa-minimax-code/tree/b50bf092e70b96b58fd6d96db951a7be36f07225) 分叉单独维护；之前在使用 [cpa-minimax-code](https://github.com/ThomasJLasky/cpa-minimax-code)、[omc-free-tier](https://github.com/leoTang1019/omc-free-tier) 或 [cpa-minimax](https://github.com/dillonzq/cpa-minimax)？请先看[迁移与冲突说明](docs/migration.md)，避免重复注册登录入口或凭证类型。
