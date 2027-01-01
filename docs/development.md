@@ -1,5 +1,21 @@
 # 开发与维护
 
+## 插件定位与请求头透传
+
+MiniMax OAuth 让客户端通过 CPA 使用 MiniMax Code 订阅。以 `POST /v1/messages` 为例，CPA 接收客户端请求、选择凭证并调用插件。插件用独立的 MiniMax Code OAuth 凭证构造上游请求，通过 CPA 的 HTTP 桥接发送到 Mavis 的 `/mavis/api/v1/llm/v1/messages`。
+
+客户端可以使用 Anthropic Messages 格式。判断上游需要哪些字段时，优先参考 MiniMax Code 在相同场景下的请求和 Mavis 的实际响应。MiniMax 开放平台的兼容接口与 Mavis 是不同的入口，前者的接入示例不能单独证明后者依赖某个请求头。
+
+推理和 Token 计数共用 [`newMavisLLMRequest`](../cmd/cpa-minimax-oauth/upstream.go)。插件按白名单继承会话、轮次、阶段、代理和时区信息，不补造缺失的会话或轮次 ID。上游认证、客户端身份和协议版本由插件设置，避免把 CPA 客户端密钥或无关的客户端信息发给上游。`requests.passthrough-headers` 控制 CPA 向客户端回传响应头，不控制这份请求头白名单。
+
+扩展白名单时，请在 PR 中说明以下三点。
+
+1. **用户遇到了什么问题？** 给出客户端、模型、相关配置和复现步骤，说明现有行为与预期的差异。
+2. **上游如何使用这个头？** 说明它对应的功能、适用的接口和取值范围。一个头能携带多个功能开关时，说明哪些值需要转发。
+3. **怎样验证改动有效？** 在其他条件相同的情况下，对比有无该头时的实际行为。用脱敏样例或[隔离集成测试](#隔离集成测试)检查应转发的值、缺省行为和凭证隔离。只验证请求头已复制，无法说明用户遇到的问题已经解决。
+
+## 本地构建与检查
+
 ```bash
 go test -race -count=1 ./...
 go vet ./...
@@ -59,11 +75,11 @@ CPA 将客户端的 `/v1/messages/count_tokens` 请求交给插件。插件按 M
 
 ## 客户端版本与指纹风险
 
-[upstream.go](../cmd/cpa-minimax-oauth/upstream.go) 中硬编码了签到查询参数的 `desktop_version`（`mcodeVer`，随 MiniMax Code 版本维护）以及推理请求的 `User-Agent`（`desktopUA`）和默认 `X-Mavis-Agent-Id`；会话类请求头（`X-Mavis-Session-Id`、`X-Mavis-Turn-Id`、`X-Mavis-Turn-Phase` 等）仅在下游客户端传入时透传。
+[upstream.go](../cmd/cpa-minimax-oauth/upstream.go) 中定义了签到查询参数 `desktop_version`（`mcodeVer`，随 MiniMax Code 版本维护）、推理请求的 `User-Agent`（`desktopUA`）和默认 `X-Mavis-Agent-Id`。
 
 需要注意两类潜在变化：
 
 - **客户端版本校验**：若 MiniMax 上调 `desktop_version` 下限或开始校验推理端版本号，固定常量会触发上游拒绝，必须更新并重新发布插件。
 - **非 MCode 客户端风控**：通过 CPA 接入的其他客户端通常不携带 `X-Mavis-*` 会话头，若上游后续加强客户端指纹校验，这类流量可能更早遇到限流或拦截。
 
-目前上游尚未强校验这些字段，为避免暴露多余配置项，暂不做配置化。若后续出现因版本过旧被拒或非 MCode 客户端被风控的情况，再按需补充版本号覆盖配置，或为缺少会话头的请求按账号派生稳定的兜底标识。
+这些字段暂不提供配置项。若上游拒绝请求，先核实失败原因，再按[请求头透传原则](#插件定位与请求头透传)评估是否需要调整。
