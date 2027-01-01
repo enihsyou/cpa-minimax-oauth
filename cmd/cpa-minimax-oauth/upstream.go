@@ -269,7 +269,8 @@ func messagesURL(region string) string { return siteFor(region).llm + "/messages
 // countTokensURL 返回 Anthropic Messages Count Tokens 端点。
 func countTokensURL(region string) string { return messagesURL(region) + "/count_tokens" }
 
-// 只继承 MCode 的会话上下文。网关凭证和客户端身份由插件设置。
+// 只继承 MCode 的会话上下文与客户端的能力协商头（anthropic-beta）。
+// 网关凭证和客户端身份由插件设置。
 func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, payload []byte, headers http.Header) (*http.Request, error) {
 	req, errReq := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if errReq != nil {
@@ -283,7 +284,9 @@ func newMavisLLMRequest(ctx context.Context, endpoint, token, accept string, pay
 	req.Header.Set("X-Mavis-Agent-Id", "main")
 	_, offsetSec := time.Now().Zone()
 	req.Header.Set("X-Mavis-Timezone-Offset", strconv.Itoa(offsetSec))
-	for _, key := range []string{"X-Mavis-Session-Id", "X-Mavis-Turn-Id", "X-Mavis-Turn-Phase", "X-Mavis-Agent-Id", "X-Mavis-Timezone-Offset"} {
+	// anthropic-beta 是 Anthropic Messages 的能力协商头（例如 1M 上下文的
+	// context-1m-2025-08-07）。此前不在白名单里，客户端想开 1M 等能力会被静默丢弃。
+	for _, key := range []string{"X-Mavis-Session-Id", "X-Mavis-Turn-Id", "X-Mavis-Turn-Phase", "X-Mavis-Agent-Id", "X-Mavis-Timezone-Offset", "Anthropic-Beta"} {
 		if value := headers.Get(key); value != "" {
 			req.Header.Set(key, value)
 		}
